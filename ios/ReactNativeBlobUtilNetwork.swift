@@ -7,8 +7,8 @@
 //
 //  Ported from ReactNativeBlobUtilNetwork.mm. The request registry and the two
 //  parked-progress tables are shared mutable state reached from the module's
-//  serial queue and from NSURLSession delegate callbacks on taskQueue, so every
-//  critical section the Objective-C guarded with
+//  serial queue and from NSURLSession delegate callbacks on every request's
+//  delegate queue, so every critical section the Objective-C guarded with
 //  @synchronized([ReactNativeBlobUtilNetwork class]) is guarded here by one
 //  static lock - the class object was a single shared token, so a single lock is
 //  the same thing.
@@ -33,14 +33,21 @@ public class ReactNativeBlobUtilNetwork: NSObject {
     @objc public let requestsTable = NSMapTable<NSString, ReactNativeBlobUtilRequest>(
         keyOptions: .strongMemory, valueOptions: .strongMemory)
 
-    /// The NSURLSession delegate queue. Both values are observable - they decide
-    /// how delegate callbacks interleave.
-    @objc public let taskQueue: OperationQueue = {
+    /// A new NSURLSession delegate queue, one per request. It has to be serial:
+    /// URLSession only keeps one task's callbacks in order on a serial queue.
+    /// The queue all requests used to share ran ten operations at once, so a
+    /// task's didCompleteWithError could run while its last didReceiveData or
+    /// didFinishDownloadingTo was still writing, and the request resolved with
+    /// part of the body or none of it. Each request on its own queue keeps
+    /// requests running side by side.
+    @objc(delegateQueueForTaskId:)
+    public static func delegateQueue(forTaskId taskId: String?) -> OperationQueue {
         let queue = OperationQueue()
         queue.qualityOfService = .utility
-        queue.maxConcurrentOperationCount = 10
+        queue.maxConcurrentOperationCount = 1
+        queue.name = "ReactNativeBlobUtil.request.\(taskId ?? "")"
         return queue
-    }()
+    }
 
     /// Progress configuration that arrived before its task existed.
     @objc public var rebindProgressDict: [String: ReactNativeBlobUtilProgress] = [:]
@@ -117,7 +124,7 @@ public class ReactNativeBlobUtilNetwork: NSObject {
                             taskId: taskId,
                             withRequest: req,
                             uploadFile: uploadFile,
-                            taskOperationQueue: taskQueue,
+                            taskOperationQueue: Self.delegateQueue(forTaskId: taskId),
                             callback: callback)
 
         Self.lock.lock()
