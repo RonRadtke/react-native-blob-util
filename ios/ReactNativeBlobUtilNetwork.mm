@@ -75,13 +75,21 @@ static void initialize_tables() {
          withRequest:(__weak NSURLRequest * _Nullable)req
             callback:(_Nullable RCTResponseSenderBlock) callback
 {
+    // URLSession expects a serial delegate queue. On taskQueue, which runs ten operations at
+    // once, a task's didCompleteWithError could run while its last didReceiveData was still
+    // writing, and the request resolved with part of the body or none of it. A queue per
+    // request keeps requests running side by side.
+    NSOperationQueue *delegateQueue = [[NSOperationQueue alloc] init];
+    delegateQueue.qualityOfService = self.taskQueue.qualityOfService;
+    delegateQueue.maxConcurrentOperationCount = 1;
+
     ReactNativeBlobUtilRequest *request = [[ReactNativeBlobUtilRequest alloc] init];
     [request sendRequest:options
            contentLength:contentLength
               baseModule:baseModule
                   taskId:taskId
              withRequest:req
-      taskOperationQueue:self.taskQueue
+      taskOperationQueue:delegateQueue
                 callback:callback];
 
     @synchronized([ReactNativeBlobUtilNetwork class]) {
