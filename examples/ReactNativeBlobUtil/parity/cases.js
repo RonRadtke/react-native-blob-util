@@ -1690,11 +1690,9 @@ define('background-download', async (ctx) => {
     return out;
 });
 
-// `timeout` bounds a download to a file as well. One whose server goes quiet
-// fails with ETIMEDOUT. A slow one that keeps moving is not cut off, although
-// it takes longer than `timeout`: the timeout is the longest wait for the next
-// bytes. Android gave a download to a file no read timeout, so the first never
-// ended (#512).
+// `timeout` bounds a download to a file: one whose server goes quiet fails with
+// ETIMEDOUT, and a slow one that keeps moving finishes. On Android the first
+// never ended (#512).
 define('fetch-timeout-download', async (ctx) => {
     const dir = await freshDir('fetch-timeout-download');
     const download = (name, query) => ReactNativeBlobUtil.config({path: `${dir}/${name}`, timeout: 1500})

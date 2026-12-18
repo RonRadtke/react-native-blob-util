@@ -21,8 +21,7 @@ class ReactNativeBlobUtilClientSetupTest {
 
     // An upload whose body the server stopped reading never timed out: the write
     // timeout was left at the base client's none (#384).
-    // A download to a file had no read timeout either, so one whose server went
-    // quiet never ended (#512). ReactNativeBlobUtilDownloadTimeoutTest runs such downloads.
+    // A download to a file had no read timeout either (#512).
     @Test
     fun `timeout bounds connecting, reading and writing`() {
         val client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500).build()

@@ -1179,11 +1179,10 @@ class ReactNativeBlobUtilReq(
          * base client's timeouts. It bounds connecting and each write, so an upload
          * whose body the server stops reading fails with ETIMEDOUT. The write timeout
          * used to be left alone, and React Native's base client has none, so such an
-         * upload hung for good (#384). It bounds each read too, also for a download
-         * to a file. That one had no read timeout, so a download whose server went
-         * quiet never ended (#512). The read timeout is the longest wait for the next
-         * bytes, not a limit on the whole download: a slow download that keeps
-         * moving is not cut off.
+         * upload hung for good (#384). It bounds each read too. A download to a file
+         * had no read timeout, so one whose server went quiet never ended (#512).
+         * The read timeout is the longest wait for the next bytes, so a slow
+         * download that keeps moving is not cut off.
          */
         @JvmStatic
         internal fun applyTimeouts(builder: OkHttpClient.Builder, timeout: Long): OkHttpClient.Builder {
