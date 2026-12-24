@@ -1,6 +1,6 @@
 # react-native-blob-util
 
-[![release](https://img.shields.io/github/release/RonRadtke/react-native-blob-util.svg?style=flat-square)](https://github.com/RonRadtke/react-native-blob-util/releases) [![npm](https://img.shields.io/npm/v/react-native-blob-util.svg?style=flat-square)](https://www.npmjs.com/package/react-native-blob-util) ![](https://img.shields.io/badge/PR-Welcome-brightgreen.svg?style=flat-square) [![npm](https://img.shields.io/npm/l/react-native-blob-util.svg?maxAge=2592000&style=flat-square)](LICENSE)
+[![release](https://img.shields.io/github/release/RonRadtke/react-native-blob-util.svg?style=flat-square)](https://github.com/RonRadtke/react-native-blob-util/releases) [![npm](https://img.shields.io/npm/v/react-native-blob-util.svg?style=flat-square)](https://www.npmjs.com/package/react-native-blob-util) ![](https://img.shields.io/badge/PR-Welcome-brightgreen.svg?style=flat-square) [![npm](https://img.shields.io/npm/l/react-native-blob-util.svg?maxAge=2592000&style=flat-square)](LICENSE) [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=flat-square&logo=githubsponsors)](https://github.com/sponsors/RonRadtke)
 
 File system access, downloads and uploads for React Native on Android, iOS and Windows, done in
 native code, so large files never pass through JavaScript.
@@ -18,6 +18,16 @@ native code, so large files never pass through JavaScript.
 - **Custom CA certificates and pinning** per request.
 - **File picker** and opening files in other apps.
 - New Architecture (TurboModule), an Expo config plugin, TypeScript declarations.
+
+## Support this project
+
+If react-native-blob-util is useful to you or your company, consider [sponsoring its development on GitHub](https://github.com/sponsors/RonRadtke).
+
+Sponsorship helps fund ongoing maintenance, platform compatibility, regression testing, documentation and new features across Android, iOS and Windows. Companies that rely on the library in production are especially encouraged to contribute.
+
+The library remains open source under the MIT license. Sponsorship is voluntary and does not change access to any existing functionality or guarantee individual support or delivery dates.
+
+[Become a sponsor](https://github.com/sponsors/RonRadtke)
 
 ## Install
 
