@@ -1,0 +1,529 @@
+diff --git a/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilImpl.java b/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilImpl.java
+index 5d4626c..ff78fd7 100644
+--- a/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilImpl.java
++++ b/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilImpl.java
+@@ -4,6 +4,7 @@ import android.app.Activity;
+ import android.app.DownloadManager;
+ import android.content.ActivityNotFoundException;
+ import android.content.Intent;
++import android.content.pm.ProviderInfo;
+ import android.net.Uri;
+ import android.os.Build;
+ import android.util.SparseArray;
+@@ -63,7 +64,12 @@ class ReactNativeBlobUtilImpl {
+             public void onActivityResult(Activity activity, int requestCode, int resultCode, Intent data) {
+                 if (requestCode == GET_CONTENT_INTENT && resultCode == RESULT_OK) {
+                     Uri d = data.getData();
+-                    promiseTable.get(GET_CONTENT_INTENT).resolve(d.toString());
++                    String refusal = ReactNativeBlobUtilUtils.pickedUriRefusal(
++                            d.getScheme(), d.getAuthority(), ReactNativeBlobUtilImpl::isOwnProvider);
++                    if (refusal != null)
++                        promiseTable.get(GET_CONTENT_INTENT).reject("EACCES", refusal);
++                    else
++                        promiseTable.get(GET_CONTENT_INTENT).resolve(d.toString());
+                     promiseTable.remove(GET_CONTENT_INTENT);
+                 }
+             }
+@@ -75,6 +81,12 @@ class ReactNativeBlobUtilImpl {
+         });
+     }
+ 
++    /** Whether a content provider of this name is one of this app's own. */
++    private static boolean isOwnProvider(String authority) {
++        ProviderInfo provider = RCTContext.getPackageManager().resolveContentProvider(authority, 0);
++        return provider != null && RCTContext.getPackageName().equals(provider.packageName);
++    }
++
+     public void createFile(final String path, final String content, final String encode, final Promise promise) {
+         threadPool.execute(new Runnable() {
+             @Override
+diff --git a/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilReq.java b/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilReq.java
+index 8aa0ea0..cbc1166 100644
+--- a/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilReq.java
++++ b/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilReq.java
+@@ -607,7 +607,7 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
+             });
+ 
+ 
+-            applyTimeouts(clientBuilder, options.timeout, responseType == ResponseType.FileStorage);
++            applyTimeouts(clientBuilder, options.timeout);
+ 
+             clientBuilder.connectionPool(pool);
+             clientBuilder.followRedirects(options.followRedirect);
+@@ -782,6 +782,9 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
+                 // content-length > Integer.MAX_VALUE (2 GB). ProgressReportingSource.read()
+                 // writes each chunk to disk as a side-effect. Closing the stream flushes
+                 // and closes the FileOutputStream that holds the destination file.
++                // A read that waits longer than `timeout` ends the drain here, after
++                // onResponse, so onFailure never sees it.
++                boolean timedOut = false;
+                 try {
+                     java.io.InputStream drainStream = responseBody.byteStream();
+                     try {
+@@ -790,6 +793,8 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
+                     } finally {
+                         try { drainStream.close(); } catch (Exception ignored2) { }
+                     }
++                } catch (SocketTimeoutException e) {
++                    timedOut = true;
+                 } catch (Exception ignored) {
+ //                    ignored.printStackTrace();
+                 }
+@@ -820,7 +825,9 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
+                     return;
+                 }
+ 
+-                if (ReactNativeBlobUtilFileResp != null && !ReactNativeBlobUtilFileResp.isDownloadComplete()) {
++                if (timedOut) {
++                    invoke_callback("The request timed out.", null, null);
++                } else if (ReactNativeBlobUtilFileResp != null && !ReactNativeBlobUtilFileResp.isDownloadComplete()) {
+                     invoke_callback("Download interrupted.", respmap.copy());
+                 } else {
+                     this.destPath = this.destPath.replace("?append=true", "");
+@@ -948,13 +955,21 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
+             Context appCtx = ReactNativeBlobUtilImpl.RCTContext.getApplicationContext();
+             long id = intent.getExtras().getLong(DownloadManager.EXTRA_DOWNLOAD_ID);
+             if (id == this.downloadManagerId) {
+-                releaseTaskResource(); // remove task ID from task map
+-
+                 DownloadManager.Query query = new DownloadManager.Query();
+                 query.setFilterById(downloadManagerId);
+                 DownloadManager dm = (DownloadManager) appCtx.getSystemService(Context.DOWNLOAD_SERVICE);
+-                dm.query(query);
+                 Cursor c = dm.query(query);
++
++                // The receiver is exported, so any app can send this broadcast, and the
++                // ids are small numbers. The DownloadManager's own status says whether
++                // the download has ended.
++                if (c != null && c.moveToFirst() && !downloadManagerEnded(c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS)))) {
++                    c.close();
++                    return;
++                }
++
++                releaseTaskResource(); // remove task ID from task map
++
+                 if (c == null) {
+                     this.invoke_callback("Download manager failed to download from  " + this.url + ". Query was unsuccessful ", null, null);
+                     return;
+@@ -1020,24 +1035,26 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
+         }
+     }
+ 
++    /** Whether the DownloadManager is done with a download. Pending, running and paused ones go on. */
++    static boolean downloadManagerEnded(int status) {
++        return status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED;
++    }
++
+     /**
+      * Applies the `timeout` option, in milliseconds; a negative one leaves the
+      * base client's timeouts. It bounds connecting and each write, so an upload
+      * whose body the server stops reading fails. The write timeout used to be left
+      * alone, and React Native's base client has none, so such an upload hung for
+-     * good (#384). It bounds each read too, except for a download to a file: the
+-     * 60-second default fired on slow connections before a large file finished, so
+-     * a file download has no read timeout and cancel() ends one that stalls.
++     * good (#384). It bounds each read too, also for a download to a file. That one
++     * had no read timeout, so a download whose server went quiet never ended (#512).
++     * The read timeout is the longest wait for the next bytes, not a limit on the
++     * whole download: a slow download that keeps moving is not cut off.
+      */
+-    static OkHttpClient.Builder applyTimeouts(OkHttpClient.Builder builder, long timeout, boolean toFile) {
++    static OkHttpClient.Builder applyTimeouts(OkHttpClient.Builder builder, long timeout) {
+         if (timeout >= 0) {
+             builder.connectTimeout(timeout, TimeUnit.MILLISECONDS);
+-            builder.writeTimeout(timeout, TimeUnit.MILLISECONDS);
+-        }
+-        if (toFile) {
+-            builder.readTimeout(0, TimeUnit.MILLISECONDS);
+-        } else if (timeout >= 0) {
+             builder.readTimeout(timeout, TimeUnit.MILLISECONDS);
++            builder.writeTimeout(timeout, TimeUnit.MILLISECONDS);
+         }
+         return builder;
+     }
+diff --git a/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilUtils.java b/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilUtils.java
+index 5e7e4e9..9a2cde7 100644
+--- a/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilUtils.java
++++ b/android/src/main/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilUtils.java
+@@ -268,6 +268,39 @@ public class ReactNativeBlobUtilUtils {
+             return PathResolver.getRealPathFromURI(ReactNativeBlobUtilImpl.RCTContext, uri);
+     }
+ 
++    /** Whether a content provider of this name is one of this app's own. */
++    interface OwnProvider {
++        boolean owns(String authority);
++    }
++
++    /**
++     * Why a URI the picker returned is refused, or null when it is accepted.
++     *
++     * Any app that takes ACTION_GET_CONTENT can be the picker, and what it returns
++     * is its word. It could name a private file of this app: with a file:// path into
++     * the app's data directory, or with a content:// URI of the app's own
++     * FileProvider, which serves those files to the app itself. The app then read,
++     * uploaded or deleted that file as "the file the user picked".
++     *
++     * @param scheme       the URI's scheme
++     * @param authority    its authority, decoded, as Uri.getAuthority reports it
++     * @param ownProviders tells this app's own providers apart
++     */
++    static String pickedUriRefusal(String scheme, String authority, OwnProvider ownProviders) {
++        if (!"content".equals(scheme)) {
++            return "The picker returned a " + (scheme == null ? "relative" : scheme) + " URI; only content:// URIs are accepted";
++        }
++        // "10@authority" names the provider `authority` of user 10.
++        String provider = authority == null ? "" : authority.substring(authority.lastIndexOf('@') + 1);
++        if (provider.isEmpty()) {
++            return "The picker returned a content:// URI without a provider";
++        }
++        if (ownProviders.owns(provider)) {
++            return "The picker returned a URI of this app's own provider '" + provider + "'";
++        }
++        return null;
++    }
++
+     public static boolean isAsset(String path) {
+         return path != null && path.startsWith(ReactNativeBlobUtilConst.FILE_PREFIX_BUNDLE_ASSET);
+     }
+diff --git a/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilClientSetupTest.java b/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilClientSetupTest.java
+index c3de669..8e3b559 100644
+--- a/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilClientSetupTest.java
++++ b/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilClientSetupTest.java
+@@ -1,7 +1,11 @@
+ package com.ReactNativeBlobUtil;
+ 
+ import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
++
++import android.app.DownloadManager;
+ 
+ import org.junit.Test;
+ 
+@@ -28,31 +32,35 @@ public class ReactNativeBlobUtilClientSetupTest {
+     }
+ 
+     // An upload whose body the server stopped reading never timed out: the write
+-    // timeout was left at the base client's none (#384).
++    // timeout was left at the base client's none (#384). A download to a file had no
++    // read timeout either (#512); ReactNativeBlobUtilDownloadTimeoutTest runs such downloads.
+     @Test
+     public void timeoutBoundsConnectingReadingAndWriting() {
+-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500, false).build();
++        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500).build();
+         assertEquals(1500, client.connectTimeoutMillis());
+         assertEquals(1500, client.readTimeoutMillis());
+         assertEquals(1500, client.writeTimeoutMillis());
+     }
+ 
+-    @Test
+-    public void aDownloadToAFileHasNoReadTimeoutButStillAWriteTimeout() {
+-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500, true).build();
+-        assertEquals(1500, client.connectTimeoutMillis());
+-        assertEquals(0, client.readTimeoutMillis());
+-        assertEquals(1500, client.writeTimeoutMillis());
+-    }
+-
+     @Test
+     public void aNegativeTimeoutLeavesTheBaseClients() {
+-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient().writeTimeout(7, TimeUnit.SECONDS), -1, false).build();
++        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient().writeTimeout(7, TimeUnit.SECONDS), -1).build();
+         assertEquals(0, client.connectTimeoutMillis());
+         assertEquals(0, client.readTimeoutMillis());
+         assertEquals(7000, client.writeTimeoutMillis());
+     }
+ 
++    // Any app can send the exported receiver a "download complete" broadcast, so one
++    // for a download that goes on is ignored.
++    @Test
++    public void aDownloadEndsOnlyWhenTheDownloadManagerSaysSo() {
++        assertTrue(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_SUCCESSFUL));
++        assertTrue(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_FAILED));
++        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_PENDING));
++        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_RUNNING));
++        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_PAUSED));
++    }
++
+     // Each repetition of a header replaced the one before, so of two Set-Cookie
+     // headers only the last reached JS (#377). iOS joins them with ", ".
+     @Test
+diff --git a/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilDownloadTimeoutTest.java b/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilDownloadTimeoutTest.java
+new file mode 100644
+index 0000000..f33bafe
+--- /dev/null
++++ b/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilDownloadTimeoutTest.java
+@@ -0,0 +1,100 @@
++package com.ReactNativeBlobUtil;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertThrows;
++
++import org.junit.After;
++import org.junit.Test;
++
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.net.InetAddress;
++import java.net.ServerSocket;
++import java.net.Socket;
++import java.net.SocketTimeoutException;
++import java.nio.charset.StandardCharsets;
++import java.util.concurrent.TimeUnit;
++
++import okhttp3.OkHttpClient;
++import okhttp3.Request;
++import okhttp3.Response;
++
++/**
++ * `timeout` bounds each read of a download to a file. It had no read timeout, so
++ * one whose server stopped sending never ended (#512). The timeout is the longest
++ * wait for the next bytes, so a slow download that keeps moving is not cut off.
++ * The same cases as the Kotlin test on master.
++ */
++public class ReactNativeBlobUtilDownloadTimeoutTest {
++
++    private ServerSocket server;
++
++    @After
++    public void stop() throws IOException {
++        server.close();
++    }
++
++    /**
++     * Starts an HTTP/1.1 server that announces a body of `length` bytes and sends
++     * `sent` of them, one every `gapMillis`. It then keeps the connection open.
++     */
++    private String serve(final int length, final int sent, final long gapMillis) throws IOException {
++        server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
++        Thread thread = new Thread(() -> {
++            try (Socket client = server.accept()) {
++                InputStream input = client.getInputStream();
++                StringBuilder head = new StringBuilder();
++                while (head.indexOf("\r\n\r\n") == -1) {
++                    head.append((char) input.read());
++                }
++                OutputStream out = client.getOutputStream();
++                out.write(("HTTP/1.1 200 OK\r\nContent-Length: " + length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
++                for (int i = 0; i < sent; i++) {
++                    Thread.sleep(gapMillis);
++                    out.write('x');
++                    out.flush();
++                }
++                // Read until the client closes.
++                while (input.read() != -1) { }
++            } catch (IOException | InterruptedException ignored) {
++            }
++        });
++        thread.setDaemon(true);
++        thread.start();
++        return "http://127.0.0.1:" + server.getLocalPort() + "/";
++    }
++
++    /** Reads the body as a download to a file does, and returns its size. */
++    private static int download(String url, long timeoutMillis) throws IOException {
++        // React Native's base client has no timeouts.
++        OkHttpClient.Builder base = new OkHttpClient.Builder()
++            .connectTimeout(0, TimeUnit.MILLISECONDS)
++            .readTimeout(0, TimeUnit.MILLISECONDS)
++            .writeTimeout(0, TimeUnit.MILLISECONDS);
++        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(base, timeoutMillis).build();
++        try (Response response = client.newCall(new Request.Builder().url(url).build()).execute()) {
++            InputStream stream = response.body().byteStream();
++            byte[] buffer = new byte[65536];
++            int size = 0;
++            int read;
++            while ((read = stream.read(buffer)) != -1) {
++                size += read;
++            }
++            return size;
++        }
++    }
++
++    // Without a read timeout this download waits until the test's own timeout.
++    @Test(timeout = 10_000)
++    public void aDownloadWhoseServerStopsSendingTimesOut() throws IOException {
++        String url = serve(1000, 10, 10);
++        assertThrows(SocketTimeoutException.class, () -> download(url, 500));
++    }
++
++    // 20 bytes, one every 100 ms: 2 s in all, four times the timeout.
++    @Test(timeout = 10_000)
++    public void aSlowDownloadThatTakesLongerThanTheTimeoutFinishes() throws IOException {
++        assertEquals(20, download(serve(20, 20, 100), 500));
++    }
++}
+diff --git a/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilPickedUriTest.java b/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilPickedUriTest.java
+new file mode 100644
+index 0000000..bd052bf
+--- /dev/null
++++ b/android/src/test/java/com/ReactNativeBlobUtil/ReactNativeBlobUtilPickedUriTest.java
+@@ -0,0 +1,44 @@
++package com.ReactNativeBlobUtil;
++
++import static org.junit.Assert.assertNotNull;
++import static org.junit.Assert.assertNull;
++
++import org.junit.Test;
++
++/**
++ * Which URIs of the picker are accepted. Any app can be the picker, so it could name
++ * a private file of this app as "the file the user picked". The same cases as the
++ * Kotlin test on master.
++ */
++public class ReactNativeBlobUtilPickedUriTest {
++
++    private static String refusal(String scheme, String authority) {
++        return ReactNativeBlobUtilUtils.pickedUriRefusal(scheme, authority, "com.example.app.provider"::equals);
++    }
++
++    @Test
++    public void aUriOfAnotherAppsProviderIsAccepted() {
++        assertNull(refusal("content", "com.android.providers.media.documents"));
++        assertNull(refusal("content", "0@com.android.externalstorage.documents"));
++    }
++
++    @Test
++    public void aUriThatIsNotContentIsRefused() {
++        for (String scheme : new String[]{"file", "FILE", "Content", "android.resource", "http", "", null}) {
++            assertNotNull(scheme, refusal(scheme, "com.android.providers.media.documents"));
++        }
++    }
++
++    @Test
++    public void aUriOfThisAppsOwnProviderIsRefused() {
++        assertNotNull(refusal("content", "com.example.app.provider"));
++        assertNotNull(refusal("content", "10@com.example.app.provider"));
++    }
++
++    @Test
++    public void aUriWithoutAProviderIsRefused() {
++        assertNotNull(refusal("content", null));
++        assertNotNull(refusal("content", ""));
++        assertNotNull(refusal("content", "10@"));
++    }
++}
+diff --git a/ios/ReactNativeBlobUtilFS.mm b/ios/ReactNativeBlobUtilFS.mm
+index d60d951..c859b9e 100644
+--- a/ios/ReactNativeBlobUtilFS.mm
++++ b/ios/ReactNativeBlobUtilFS.mm
+@@ -965,7 +965,10 @@ typedef enum {
+                     break;
+                 long remain = expected - read;
+ 
+-                [os write:(const uint8_t *)[chunk bytes] maxLength:chunkSize];
++                // The bytes read, not chunkSize: a read comes back short when the file
++                // holds less than its attributes report, and writing chunkSize sends
++                // whatever follows the buffer in memory to the destination.
++                [os write:(const uint8_t *)[chunk bytes] maxLength:[chunk length]];
+                 read += [chunk length];
+             }
+             [handle closeFile];
+diff --git a/ios/ReactNativeBlobUtilReqBuilder.mm b/ios/ReactNativeBlobUtilReqBuilder.mm
+index 18684d7..1c2a9e5 100644
+--- a/ios/ReactNativeBlobUtilReqBuilder.mm
++++ b/ios/ReactNativeBlobUtilReqBuilder.mm
+@@ -42,11 +42,11 @@
+     // send request
+     __block NSMutableURLRequest *request = [[NSMutableURLRequest alloc] initWithURL:[NSURL URLWithString: encodedUrl]];
+     __block NSMutableDictionary *mheaders = [[NSMutableDictionary alloc] initWithDictionary:[ReactNativeBlobUtilNetwork normalizeHeaders:headers]];
+-    NSTimeInterval timeStamp = [[NSDate date] timeIntervalSince1970];
+-    NSNumber * timeStampObj = [NSNumber numberWithDouble: timeStamp];
+ 
+-    // generate boundary
+-    __block NSString * boundary = [NSString stringWithFormat:@"ReactNativeBlobUtil%d", timeStampObj];
++    // Random for each request. It came from the time, so whoever supplies a file or a
++    // text the app uploads could guess it, end their part early and add form fields.
++    __block NSString * boundary = [NSString stringWithFormat:@"ReactNativeBlobUtil-%@",
++                                   [[[NSUUID UUID] UUIDString] stringByReplacingOccurrencesOfString:@"-" withString:@""]];
+     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+         __block NSMutableData * postData = [[NSMutableData alloc] init];
+         // combine multipart/form-data body
+@@ -114,7 +114,7 @@
+                 if([body hasPrefix:FILE_PREFIX]) {
+                     __block NSString * orgPath = [body substringFromIndex:[FILE_PREFIX length]];
+                     orgPath = [ReactNativeBlobUtilFS getPathOfAsset:orgPath];
+-                    orgPath = [[NSURL URLWithString:orgPath] path];
++                    orgPath = [self pathOfFileURL:orgPath];
+                     if([orgPath hasPrefix:AL_PREFIX])
+                     {
+ 
+@@ -182,6 +182,60 @@
+     });
+ }
+ 
++/**
++ * The path a file body names. It went through NSURL, which reads a plain path as a
++ * relative URL and decodes its percent escapes: "..%2F..%2Fsecret.txt" is one legal
++ * file name, but decoded it named another file, and that one was uploaded.
++ *
++ * Escapes are decoded one path component at a time, so one is a character of a name
++ * and never a separator or "..". A plain path is read that way only when no file has
++ * the name as it is written, for apps that cut it out of a file URL by hand.
++ */
+++(NSString *) pathOfFileURL:(NSString *)value
++{
++    if([[value lowercaseString] hasPrefix:@"file://"])
++    {
++        NSString * rest = [value substringFromIndex:[@"file://" length]];
++        if([[rest lowercaseString] hasPrefix:@"localhost/"])
++        {
++            rest = [rest substringFromIndex:[@"localhost" length]];
++        }
++        return [self decodedByComponent:rest] ?: rest;
++    }
++    NSFileManager * fm = [NSFileManager defaultManager];
++    if(![value containsString:@"%"] || [fm fileExistsAtPath:value])
++    {
++        return value;
++    }
++    NSString * candidate = [self decodedByComponent:value];
++    return candidate != nil && [fm fileExistsAtPath:candidate] ? candidate : value;
++}
++
++/**
++ * A path with the escapes of each component decoded, or nil when one is malformed or
++ * decodes into a separator, "." or "..", or a NUL.
++ */
+++(NSString *) decodedByComponent:(NSString *)path
++{
++    NSMutableArray<NSString *> * parts = [NSMutableArray array];
++    for(NSString * component in [path componentsSeparatedByString:@"/"])
++    {
++        NSString * part = [component stringByRemovingPercentEncoding];
++        if(part == nil)
++        {
++            return nil;
++        }
++        if(![part isEqualToString:component] &&
++           ([part containsString:@"/"] || [part rangeOfCharacterFromSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)]].location != NSNotFound ||
++            [part isEqualToString:@"."] || [part isEqualToString:@".."]))
++        {
++            return nil;
++        }
++        [parts addObject:part];
++    }
++    return [parts componentsJoinedByString:@"/"];
++}
++
+ +(void) buildFormBody:(NSArray *)form boundary:(NSString *)boundary onComplete:(void(^)(NSData * formData, BOOL hasError))onComplete
+ {
+     __block NSMutableData * formData = [[NSMutableData alloc] init];
+diff --git a/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp b/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
+index 80f2673..1fbaea1 100644
+--- a/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
++++ b/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
+@@ -719,7 +719,11 @@ namespace winrt::ReactNativeBlobUtil
+                 co_return;
+             }
+ 
+-            winrt::hstring boundary{ L"-----" };
++            // Random for each request. It was the constant "-----", so a row of dashes in
++            // an uploaded text or file ended the part there, and content written for it
++            // added form fields of its own.
++            const winrt::hstring boundary{ L"ReactNativeBlobUtil-" +
++                Cryptography::CryptographicBuffer::EncodeToHexString(Cryptography::CryptographicBuffer::GenerateRandom(16)) };
+             winrt::Windows::Web::Http::Filters::HttpBaseProtocolFilter filter;
+             ReactNativeBlobUtilConfig config{ options };
+             filter.AllowAutoRedirect(false);
