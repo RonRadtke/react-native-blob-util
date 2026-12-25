@@ -719,7 +719,11 @@ namespace winrt::ReactNativeBlobUtil
                 co_return;
             }
 
-            winrt::hstring boundary{ L"-----" };
+            // Random for each request. It was the constant "-----", so a row of dashes in
+            // an uploaded text or file ended the part there, and content written for it
+            // added form fields of its own.
+            const winrt::hstring boundary{ L"ReactNativeBlobUtil-" +
+                Cryptography::CryptographicBuffer::EncodeToHexString(Cryptography::CryptographicBuffer::GenerateRandom(16)) };
             winrt::Windows::Web::Http::Filters::HttpBaseProtocolFilter filter;
             ReactNativeBlobUtilConfig config{ options };
             filter.AllowAutoRedirect(false);

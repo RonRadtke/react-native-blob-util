@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ProviderInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.util.SparseArray;
@@ -63,7 +64,12 @@ class ReactNativeBlobUtilImpl {
             public void onActivityResult(Activity activity, int requestCode, int resultCode, Intent data) {
                 if (requestCode == GET_CONTENT_INTENT && resultCode == RESULT_OK) {
                     Uri d = data.getData();
-                    promiseTable.get(GET_CONTENT_INTENT).resolve(d.toString());
+                    String refusal = ReactNativeBlobUtilUtils.pickedUriRefusal(
+                            d.getScheme(), d.getAuthority(), ReactNativeBlobUtilImpl::isOwnProvider);
+                    if (refusal != null)
+                        promiseTable.get(GET_CONTENT_INTENT).reject("EACCES", refusal);
+                    else
+                        promiseTable.get(GET_CONTENT_INTENT).resolve(d.toString());
                     promiseTable.remove(GET_CONTENT_INTENT);
                 }
             }
@@ -73,6 +79,12 @@ class ReactNativeBlobUtilImpl {
 
             }
         });
+    }
+
+    /** Whether a content provider of this name is one of this app's own. */
+    private static boolean isOwnProvider(String authority) {
+        ProviderInfo provider = RCTContext.getPackageManager().resolveContentProvider(authority, 0);
+        return provider != null && RCTContext.getPackageName().equals(provider.packageName);
     }
 
     public void createFile(final String path, final String content, final String encode, final Promise promise) {

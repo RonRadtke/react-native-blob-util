@@ -268,6 +268,39 @@ public class ReactNativeBlobUtilUtils {
             return PathResolver.getRealPathFromURI(ReactNativeBlobUtilImpl.RCTContext, uri);
     }
 
+    /** Whether a content provider of this name is one of this app's own. */
+    interface OwnProvider {
+        boolean owns(String authority);
+    }
+
+    /**
+     * Why a URI the picker returned is refused, or null when it is accepted.
+     *
+     * Any app that takes ACTION_GET_CONTENT can be the picker, and what it returns
+     * is its word. It could name a private file of this app: with a file:// path into
+     * the app's data directory, or with a content:// URI of the app's own
+     * FileProvider, which serves those files to the app itself. The app then read,
+     * uploaded or deleted that file as "the file the user picked".
+     *
+     * @param scheme       the URI's scheme
+     * @param authority    its authority, decoded, as Uri.getAuthority reports it
+     * @param ownProviders tells this app's own providers apart
+     */
+    static String pickedUriRefusal(String scheme, String authority, OwnProvider ownProviders) {
+        if (!"content".equals(scheme)) {
+            return "The picker returned a " + (scheme == null ? "relative" : scheme) + " URI; only content:// URIs are accepted";
+        }
+        // "10@authority" names the provider `authority` of user 10.
+        String provider = authority == null ? "" : authority.substring(authority.lastIndexOf('@') + 1);
+        if (provider.isEmpty()) {
+            return "The picker returned a content:// URI without a provider";
+        }
+        if (ownProviders.owns(provider)) {
+            return "The picker returned a URI of this app's own provider '" + provider + "'";
+        }
+        return null;
+    }
+
     public static boolean isAsset(String path) {
         return path != null && path.startsWith(ReactNativeBlobUtilConst.FILE_PREFIX_BUNDLE_ASSET);
     }

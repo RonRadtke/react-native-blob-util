@@ -42,11 +42,11 @@
     // send request
     __block NSMutableURLRequest *request = [[NSMutableURLRequest alloc] initWithURL:[NSURL URLWithString: encodedUrl]];
     __block NSMutableDictionary *mheaders = [[NSMutableDictionary alloc] initWithDictionary:[ReactNativeBlobUtilNetwork normalizeHeaders:headers]];
-    NSTimeInterval timeStamp = [[NSDate date] timeIntervalSince1970];
-    NSNumber * timeStampObj = [NSNumber numberWithDouble: timeStamp];
 
-    // generate boundary
-    __block NSString * boundary = [NSString stringWithFormat:@"ReactNativeBlobUtil%d", timeStampObj];
+    // Random for each request. It came from the time, so whoever supplies a file or a
+    // text the app uploads could guess it, end their part early and add form fields.
+    __block NSString * boundary = [NSString stringWithFormat:@"ReactNativeBlobUtil-%@",
+                                   [[[NSUUID UUID] UUIDString] stringByReplacingOccurrencesOfString:@"-" withString:@""]];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         __block NSMutableData * postData = [[NSMutableData alloc] init];
         // combine multipart/form-data body
@@ -114,7 +114,7 @@
                 if([body hasPrefix:FILE_PREFIX]) {
                     __block NSString * orgPath = [body substringFromIndex:[FILE_PREFIX length]];
                     orgPath = [ReactNativeBlobUtilFS getPathOfAsset:orgPath];
-                    orgPath = [[NSURL URLWithString:orgPath] path];
+                    orgPath = [self pathOfFileURL:orgPath];
                     if([orgPath hasPrefix:AL_PREFIX])
                     {
 
@@ -180,6 +180,60 @@
 
         onComplete(request, size);
     });
+}
+
+/**
+ * The path a file body names. It went through NSURL, which reads a plain path as a
+ * relative URL and decodes its percent escapes: "..%2F..%2Fsecret.txt" is one legal
+ * file name, but decoded it named another file, and that one was uploaded.
+ *
+ * Escapes are decoded one path component at a time, so one is a character of a name
+ * and never a separator or "..". A plain path is read that way only when no file has
+ * the name as it is written, for apps that cut it out of a file URL by hand.
+ */
++(NSString *) pathOfFileURL:(NSString *)value
+{
+    if([[value lowercaseString] hasPrefix:@"file://"])
+    {
+        NSString * rest = [value substringFromIndex:[@"file://" length]];
+        if([[rest lowercaseString] hasPrefix:@"localhost/"])
+        {
+            rest = [rest substringFromIndex:[@"localhost" length]];
+        }
+        return [self decodedByComponent:rest] ?: rest;
+    }
+    NSFileManager * fm = [NSFileManager defaultManager];
+    if(![value containsString:@"%"] || [fm fileExistsAtPath:value])
+    {
+        return value;
+    }
+    NSString * candidate = [self decodedByComponent:value];
+    return candidate != nil && [fm fileExistsAtPath:candidate] ? candidate : value;
+}
+
+/**
+ * A path with the escapes of each component decoded, or nil when one is malformed or
+ * decodes into a separator, "." or "..", or a NUL.
+ */
++(NSString *) decodedByComponent:(NSString *)path
+{
+    NSMutableArray<NSString *> * parts = [NSMutableArray array];
+    for(NSString * component in [path componentsSeparatedByString:@"/"])
+    {
+        NSString * part = [component stringByRemovingPercentEncoding];
+        if(part == nil)
+        {
+            return nil;
+        }
+        if(![part isEqualToString:component] &&
+           ([part containsString:@"/"] || [part rangeOfCharacterFromSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)]].location != NSNotFound ||
+            [part isEqualToString:@"."] || [part isEqualToString:@".."]))
+        {
+            return nil;
+        }
+        [parts addObject:part];
+    }
+    return [parts componentsJoinedByString:@"/"];
 }
 
 +(void) buildFormBody:(NSArray *)form boundary:(NSString *)boundary onComplete:(void(^)(NSData * formData, BOOL hasError))onComplete

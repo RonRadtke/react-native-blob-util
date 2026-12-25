@@ -1,7 +1,11 @@
 package com.ReactNativeBlobUtil;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.DownloadManager;
 
 import org.junit.Test;
 
@@ -28,29 +32,33 @@ public class ReactNativeBlobUtilClientSetupTest {
     }
 
     // An upload whose body the server stopped reading never timed out: the write
-    // timeout was left at the base client's none (#384).
+    // timeout was left at the base client's none (#384). A download to a file had no
+    // read timeout either (#512); ReactNativeBlobUtilDownloadTimeoutTest runs such downloads.
     @Test
     public void timeoutBoundsConnectingReadingAndWriting() {
-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500, false).build();
+        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500).build();
         assertEquals(1500, client.connectTimeoutMillis());
         assertEquals(1500, client.readTimeoutMillis());
         assertEquals(1500, client.writeTimeoutMillis());
     }
 
     @Test
-    public void aDownloadToAFileHasNoReadTimeoutButStillAWriteTimeout() {
-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500, true).build();
-        assertEquals(1500, client.connectTimeoutMillis());
-        assertEquals(0, client.readTimeoutMillis());
-        assertEquals(1500, client.writeTimeoutMillis());
-    }
-
-    @Test
     public void aNegativeTimeoutLeavesTheBaseClients() {
-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient().writeTimeout(7, TimeUnit.SECONDS), -1, false).build();
+        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient().writeTimeout(7, TimeUnit.SECONDS), -1).build();
         assertEquals(0, client.connectTimeoutMillis());
         assertEquals(0, client.readTimeoutMillis());
         assertEquals(7000, client.writeTimeoutMillis());
+    }
+
+    // Any app can send the exported receiver a "download complete" broadcast, so one
+    // for a download that goes on is ignored.
+    @Test
+    public void aDownloadEndsOnlyWhenTheDownloadManagerSaysSo() {
+        assertTrue(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_SUCCESSFUL));
+        assertTrue(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_FAILED));
+        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_PENDING));
+        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_RUNNING));
+        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_PAUSED));
     }
 
     // Each repetition of a header replaced the one before, so of two Set-Cookie
