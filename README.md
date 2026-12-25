@@ -19,15 +19,18 @@ native code, so large files never pass through JavaScript.
 - **File picker** and opening files in other apps.
 - New Architecture (TurboModule), an Expo config plugin, TypeScript declarations.
 
-## Support this project
+## Sponsorship & commercial support
 
-If react-native-blob-util is useful to you or your company, consider [sponsoring its development on GitHub](https://github.com/sponsors/RonRadtke).
+If your application or business relies on react-native-blob-util, consider supporting its continued development. Sponsorship helps fund maintenance, platform compatibility, regression testing, documentation and new features.
 
-Sponsorship helps fund ongoing maintenance, platform compatibility, regression testing, documentation and new features across Android, iOS and Windows. Companies that rely on the library in production are especially encouraged to contribute.
+- [Become a sponsor](https://github.com/sponsors/RonRadtke)
+- [Sponsorship tiers and benefits](https://github.com/RonRadtke/react-native-blob-util/blob/master/SPONSORING.md)
+- [Commercial support and commissioned development](https://github.com/RonRadtke/react-native-blob-util/blob/master/SUPPORT.md)
 
-The library remains open source under the MIT license. Sponsorship is voluntary and does not change access to any existing functionality or guarantee individual support or delivery dates.
+react-native-blob-util remains fully open source under the MIT license.
 
-[Become a sponsor](https://github.com/sponsors/RonRadtke)
+<!-- BEGIN SPONSORS -->
+<!-- END SPONSORS -->
 
 ## Install
 

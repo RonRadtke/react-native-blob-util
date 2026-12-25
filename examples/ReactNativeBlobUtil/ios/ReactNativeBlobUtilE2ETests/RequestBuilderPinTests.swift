@@ -567,13 +567,15 @@ final class RequestBuilderPinTests: XCTestCase {
         XCTAssertTrue(ReactNativeBlobUtilNetwork.sharedInstance() === ReactNativeBlobUtilNetwork.sharedInstance())
     }
 
-    func testTaskQueueKeepsItsConfiguredLimits() throws {
-        let queue = try XCTUnwrap(ReactNativeBlobUtilNetwork.sharedInstance()).taskQueue
-        // This queue is the NSURLSession delegate queue, so these values decide
-        // how delegate callbacks interleave. Changing them changes observable
-        // ordering.
-        XCTAssertEqual(queue.maxConcurrentOperationCount, 10)
-        XCTAssertEqual(queue.qualityOfService, .utility)
+    func testEachRequestGetsItsOwnSerialDelegateQueue() {
+        let first = ReactNativeBlobUtilNetwork.delegateQueue(forTaskId: "pin-a")
+        let second = ReactNativeBlobUtilNetwork.delegateQueue(forTaskId: "pin-b")
+        // The NSURLSession delegate queue. On a concurrent one a task's
+        // completion can run beside its last data callback and read a body
+        // that is still being written.
+        XCTAssertEqual(first.maxConcurrentOperationCount, 1)
+        XCTAssertEqual(first.qualityOfService, .utility)
+        XCTAssertFalse(first === second, "requests still run side by side")
     }
 
     /// Progress config that arrives before the task exists is parked and applied
