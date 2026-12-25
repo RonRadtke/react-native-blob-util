@@ -965,7 +965,10 @@ typedef enum {
                     break;
                 long remain = expected - read;
 
-                [os write:(const uint8_t *)[chunk bytes] maxLength:chunkSize];
+                // The bytes read, not chunkSize: a read comes back short when the file
+                // holds less than its attributes report, and writing chunkSize sends
+                // whatever follows the buffer in memory to the destination.
+                [os write:(const uint8_t *)[chunk bytes] maxLength:[chunk length]];
                 read += [chunk length];
             }
             [handle closeFile];
