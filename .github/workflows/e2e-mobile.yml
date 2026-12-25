@@ -37,7 +37,7 @@ jobs:
         run: >
           xcodebuild -quiet -workspace ReactNativeBlobUtilE2E.xcworkspace -scheme ReactNativeBlobUtilE2E
           -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+          -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
       - name: Run
         timeout-minutes: 15
         run: |
@@ -104,13 +104,19 @@ jobs:
         working-directory: lib/examples/ReactNativeBlobUtil
         run: |
           reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
-          npx @react-native-community/cli run-windows --release --arch x64 --no-packager --no-launch --logging; $c = $LASTEXITCODE; Get-ChildItem -Recurse -Filter *.err -Path . -ErrorAction SilentlyContinue | Where-Object FullName -NotMatch node_modules | ForEach-Object { Get-Content $_ -TotalCount 30 }; exit $c
+          npx @react-native-community/cli run-windows --release --arch x64 --no-packager --no-launch --no-deploy --logging; $c = $LASTEXITCODE; Get-ChildItem -Recurse -Filter *.err -Path . -ErrorAction SilentlyContinue | Where-Object FullName -NotMatch node_modules | ForEach-Object { Get-Content $_ -TotalCount 30 }; exit $c
       - name: Run
         timeout-minutes: 10
         shell: pwsh
         run: |
           Start-Process node -ArgumentList "probe/tests/e2e/probe/server.js","$PWD\report.json" -NoNewWindow
-          $pkg = Get-AppxPackage | Where-Object { $_.Name -match 'BlobUtil' -or $_.InstallLocation -match 'BlobUtil' } | Select-Object -First 1
+          $out = "lib/examples/ReactNativeBlobUtil/windows/ReactNativeBlobUtilWin.Package/AppPackages"
+          Get-ChildItem $out -Recurse -Include *.msix,*.appx | Where-Object FullName -Match 'Dependencies[\\/](x64|win10-x64)' | ForEach-Object { Add-AppxPackage $_.FullName -ErrorAction Continue }
+          $msix = Get-ChildItem $out -Recurse -Filter ReactNativeBlobUtilWin.Package*.msix | Select-Object -First 1
+          $make = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools" -Recurse -Filter makeappx.exe | Where-Object FullName -Match '\\x64\\' | Select-Object -First 1
+          & $make.FullName unpack /p $msix.FullName /d "$PWD\unpacked" /nv /o | Select-Object -Last 2
+          Add-AppxPackage -Register "$PWD\unpacked\AppxManifest.xml"
+          $pkg = Get-AppxPackage | Where-Object { $_.Name -match 'BlobUtil' -or $_.InstallLocation -match 'unpacked' } | Select-Object -First 1
           $pkg | Format-List Name,PackageFamilyName,InstallLocation
           $id = (Get-AppxPackageManifest $pkg).Package.Applications.Application.Id
           Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!$id"
