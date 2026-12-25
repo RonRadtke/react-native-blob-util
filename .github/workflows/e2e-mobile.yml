@@ -95,10 +95,10 @@ jobs:
           if [ -n "${{ matrix.app }}" ]; then rm -rf lib/examples && cp -r app/examples lib/examples && mkdir -p lib/tests && rm -rf lib/tests/e2e && cp -r app/tests/e2e lib/tests/e2e; fi
           cp probe/tests/e2e/probe/index.js lib/examples/ReactNativeBlobUtil/index.js
           cd lib && node tests/e2e/certs/generate.js
-          [ -z "${{ matrix.app }}" ] && npm ci
+          if [ -z "${{ matrix.app }}" ]; then npm ci; else npm install --omit=dev --omit=peer --legacy-peer-deps --no-package-lock --ignore-scripts; fi
           cd examples/ReactNativeBlobUtil && npm ci
           # The image has only this SDK.
-          grep -rl --include=*.vcxproj --include=*.wapproj --include=*.props --include=*.targets '10\.0\.22621\.0' ../../windows windows node_modules/react-native-windows | xargs sed -i 's/10\.0\.22621\.0/10.0.26100.0/g'
+          grep -rl --include=*.vcxproj --include=*.wapproj --include=*.props --include=*.targets '10\.0\.22621\.0' ../../windows windows node_modules/react-native-windows $(ls -d ../../node_modules/react-native-windows || true) | xargs sed -i 's/10\.0\.22621\.0/10.0.26100.0/g'
       - name: Build and deploy
         shell: pwsh
         working-directory: lib/examples/ReactNativeBlobUtil
