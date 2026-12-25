@@ -28,7 +28,7 @@ export function eligible(config, active) {
         // Public API viewers may not see the tier. In that case the
         // maintainer-reviewed configuration is the source of tier eligibility.
         return s && s.privacyLevel === 'PUBLIC' && !s.isOneTimePayment &&
-            (!s.tier || (s.tier.name === e.tier && s.tier.monthlyPriceInDollars === tiers[e.tier]));
+            (!s.tier || s.tier.monthlyPriceInDollars === tiers[e.tier]);
     }).sort((a,b) => tiers[b.tier]-tiers[a.tier] || a.login.localeCompare(b.login));
 }
 export function replaceRegion(text, body) {
