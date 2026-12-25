@@ -607,7 +607,7 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
             });
 
 
-            applyTimeouts(clientBuilder, options.timeout, responseType == ResponseType.FileStorage);
+            applyTimeouts(clientBuilder, options.timeout);
 
             clientBuilder.connectionPool(pool);
             clientBuilder.followRedirects(options.followRedirect);
@@ -782,6 +782,9 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
                 // content-length > Integer.MAX_VALUE (2 GB). ProgressReportingSource.read()
                 // writes each chunk to disk as a side-effect. Closing the stream flushes
                 // and closes the FileOutputStream that holds the destination file.
+                // A read that waits longer than `timeout` ends the drain here, after
+                // onResponse, so onFailure never sees it.
+                boolean timedOut = false;
                 try {
                     java.io.InputStream drainStream = responseBody.byteStream();
                     try {
@@ -790,6 +793,8 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
                     } finally {
                         try { drainStream.close(); } catch (Exception ignored2) { }
                     }
+                } catch (SocketTimeoutException e) {
+                    timedOut = true;
                 } catch (Exception ignored) {
 //                    ignored.printStackTrace();
                 }
@@ -820,7 +825,9 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
                     return;
                 }
 
-                if (ReactNativeBlobUtilFileResp != null && !ReactNativeBlobUtilFileResp.isDownloadComplete()) {
+                if (timedOut) {
+                    invoke_callback("The request timed out.", null, null);
+                } else if (ReactNativeBlobUtilFileResp != null && !ReactNativeBlobUtilFileResp.isDownloadComplete()) {
                     invoke_callback("Download interrupted.", respmap.copy());
                 } else {
                     this.destPath = this.destPath.replace("?append=true", "");
@@ -1025,19 +1032,16 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
      * base client's timeouts. It bounds connecting and each write, so an upload
      * whose body the server stops reading fails. The write timeout used to be left
      * alone, and React Native's base client has none, so such an upload hung for
-     * good (#384). It bounds each read too, except for a download to a file: the
-     * 60-second default fired on slow connections before a large file finished, so
-     * a file download has no read timeout and cancel() ends one that stalls.
+     * good (#384). It bounds each read too, also for a download to a file. That one
+     * had no read timeout, so a download whose server went quiet never ended (#512).
+     * The read timeout is the longest wait for the next bytes, not a limit on the
+     * whole download: a slow download that keeps moving is not cut off.
      */
-    static OkHttpClient.Builder applyTimeouts(OkHttpClient.Builder builder, long timeout, boolean toFile) {
+    static OkHttpClient.Builder applyTimeouts(OkHttpClient.Builder builder, long timeout) {
         if (timeout >= 0) {
             builder.connectTimeout(timeout, TimeUnit.MILLISECONDS);
-            builder.writeTimeout(timeout, TimeUnit.MILLISECONDS);
-        }
-        if (toFile) {
-            builder.readTimeout(0, TimeUnit.MILLISECONDS);
-        } else if (timeout >= 0) {
             builder.readTimeout(timeout, TimeUnit.MILLISECONDS);
+            builder.writeTimeout(timeout, TimeUnit.MILLISECONDS);
         }
         return builder;
     }

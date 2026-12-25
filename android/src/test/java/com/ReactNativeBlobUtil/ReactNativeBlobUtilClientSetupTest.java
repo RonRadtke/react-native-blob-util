@@ -28,26 +28,19 @@ public class ReactNativeBlobUtilClientSetupTest {
     }
 
     // An upload whose body the server stopped reading never timed out: the write
-    // timeout was left at the base client's none (#384).
+    // timeout was left at the base client's none (#384). A download to a file had no
+    // read timeout either (#512); ReactNativeBlobUtilDownloadTimeoutTest runs such downloads.
     @Test
     public void timeoutBoundsConnectingReadingAndWriting() {
-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500, false).build();
+        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500).build();
         assertEquals(1500, client.connectTimeoutMillis());
         assertEquals(1500, client.readTimeoutMillis());
         assertEquals(1500, client.writeTimeoutMillis());
     }
 
     @Test
-    public void aDownloadToAFileHasNoReadTimeoutButStillAWriteTimeout() {
-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient(), 1500, true).build();
-        assertEquals(1500, client.connectTimeoutMillis());
-        assertEquals(0, client.readTimeoutMillis());
-        assertEquals(1500, client.writeTimeoutMillis());
-    }
-
-    @Test
     public void aNegativeTimeoutLeavesTheBaseClients() {
-        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient().writeTimeout(7, TimeUnit.SECONDS), -1, false).build();
+        OkHttpClient client = ReactNativeBlobUtilReq.applyTimeouts(baseClient().writeTimeout(7, TimeUnit.SECONDS), -1).build();
         assertEquals(0, client.connectTimeoutMillis());
         assertEquals(0, client.readTimeoutMillis());
         assertEquals(7000, client.writeTimeoutMillis());
