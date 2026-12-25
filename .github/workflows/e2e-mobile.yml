@@ -59,7 +59,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: 22}
       - run: |
-          git checkout origin/master -- ios/ReactNativeBlobUtilFS.swift
+          git checkout becbb17 -- ios/ReactNativeBlobUtilFS.swift && git diff --cached --stat
           npm ci && npm run e2e:certs && cd examples/ReactNativeBlobUtil && npm ci && cd ios && pod install
       - run: |
           export IOS_SIMULATOR_NAME="$(xcrun simctl list devices available | sed -n 's/^[[:space:]]*\(iPhone[^()]*\) (.*/\1/p' | head -n 1 | xargs)"
