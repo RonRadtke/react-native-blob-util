@@ -420,6 +420,44 @@ final class FileSystemPinTests: XCTestCase {
         XCTAssertEqual(written, Data("abc".utf8), "only what the read returned")
     }
 
+    /// The bytes this process is charged for, the figure iOS ends an app on.
+    private func memoryFootprint() throws -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard status == KERN_SUCCESS else { throw NSError(domain: NSMachErrorDomain, code: Int(status)) }
+        return info.phys_footprint
+    }
+
+    /// slice copies in 10 KB chunks, which bounds memory only if each chunk is
+    /// released before the next is read - as for hash, see HashTests.
+    func testSlicingALargeFileDoesNotKeepItInMemory() throws {
+        let megabyte: UInt64 = 1024 * 1024
+        let source = "\(dir)/large.bin"
+        let dest = "\(dir)/large-slice.bin"
+        XCTAssertTrue(FileManager.default.createFile(atPath: source, contents: nil))
+        let handle = try XCTUnwrap(FileHandle(forWritingAtPath: source))
+        try handle.truncate(atOffset: 128 * megabyte)
+        try handle.close()
+
+        let before = try memoryFootprint()
+        var after: UInt64 = 0
+        // slice resolves before it returns, so this reads the footprint while
+        // whatever the loop left behind is still there.
+        ReactNativeBlobUtilFS.slice(source, dest: dest, start: 0, end: NSNumber(value: 128 * megabyte), encode: "",
+                                    resolver: { _ in after = (try? self.memoryFootprint()) ?? .max },
+                                    rejecter: { code, message, _ in XCTFail("rejected: \(code ?? "") \(message ?? "")") })
+
+        let size = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: dest)[.size] as? NSNumber)
+        XCTAssertEqual(size.uint64Value, 128 * megabyte, "the whole range is copied")
+        let grown = after > before ? after - before : 0
+        XCTAssertLessThan(grown, 32 * megabyte, "slicing 128 MB left \(grown / megabyte) MB in memory")
+    }
+
     // MARK: - readFile, ascii
 
     /// The ascii branch builds an NSMutableArray of per-byte NSNumbers and passes

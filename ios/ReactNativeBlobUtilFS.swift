@@ -1129,17 +1129,23 @@ public class ReactNativeBlobUtilFS: NSObject, StreamDelegate {
                 handle.seek(toFileOffset: UInt64(start.intValue))
                 var read = 0
                 while read < expected {
-                    let remaining = max - read - start.intValue
-                    let chunkSize = (start.intValue + read + 10240 > max) ? remaining : 10240
-                    if chunkSize <= 0 { break }
-                    let chunk = handle.readData(ofLength: chunkSize)
-                    if chunk.isEmpty { break }
-                    // chunk.count, not chunkSize: a read comes back short when
-                    // the file holds less than its attributes report, and
-                    // writing chunkSize out of a shorter buffer sends whatever
-                    // follows it in memory - into a file an app then uploads.
-                    _ = chunk.withUnsafeBytes { output.write($0.bindMemory(to: UInt8.self).baseAddress!, maxLength: chunk.count) }
-                    read += chunk.count
+                    // The chunk comes back autoreleased. Without a pool of its own,
+                    // every chunk stays in memory until the whole range is copied.
+                    let count = autoreleasepool { () -> Int in
+                        let remaining = max - read - start.intValue
+                        let chunkSize = (start.intValue + read + 10240 > max) ? remaining : 10240
+                        if chunkSize <= 0 { return 0 }
+                        let chunk = handle.readData(ofLength: chunkSize)
+                        if chunk.isEmpty { return 0 }
+                        // chunk.count, not chunkSize: a read comes back short when
+                        // the file holds less than its attributes report, and
+                        // writing chunkSize out of a shorter buffer sends whatever
+                        // follows it in memory - into a file an app then uploads.
+                        _ = chunk.withUnsafeBytes { output.write($0.bindMemory(to: UInt8.self).baseAddress!, maxLength: chunk.count) }
+                        return chunk.count
+                    }
+                    if count == 0 { break }
+                    read += count
                 }
                 handle.closeFile()
                 output.close()
