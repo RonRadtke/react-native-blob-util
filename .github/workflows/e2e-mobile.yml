@@ -1,10 +1,14 @@
 name: Mobile E2E (Appium)
 # Probe for #424 and #478. Lives on this branch only.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only: {type: string, default: ""}
 permissions:
   contents: read
 jobs:
   ios:
+    if: inputs.only == '' || inputs.only == 'ios'
     name: iOS probe ${{ matrix.name }}
     runs-on: macos-15
     timeout-minutes: 60
@@ -45,6 +49,7 @@ jobs:
           xcrun simctl launch "$udid" "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
           node probe/tests/e2e/probe/wait.js "$PWD/report.json" 600
   slice-red:
+    if: inputs.only == '' || inputs.only == 'slice'
     name: iOS slice test against the old slice
     runs-on: macos-15
     timeout-minutes: 60
@@ -61,8 +66,9 @@ jobs:
           if npm run test:ios -- -only-testing:ReactNativeBlobUtilE2ETests/FileSystemPinTests > red.log 2>&1; then echo "SLICE-RED: passed, the test proves nothing"; else echo "SLICE-RED: failed as expected"; fi
           grep -E "error:|Executed|left [0-9]+ MB" red.log | tail -20
   windows:
+    if: inputs.only == '' || inputs.only == 'windows'
     name: Windows probe ${{ matrix.name }}
-    runs-on: windows-2022
+    runs-on: windows-2025-vs2026
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -96,7 +102,7 @@ jobs:
         working-directory: lib/examples/ReactNativeBlobUtil
         run: |
           reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
-          npx @react-native-community/cli run-windows --release --arch x64 --no-packager --no-launch --logging
+          npx @react-native-community/cli run-windows --release --arch x64 --no-packager --no-launch --logging; $c = $LASTEXITCODE; Get-ChildItem -Recurse -Filter *.err -Path . -ErrorAction SilentlyContinue | Where-Object FullName -NotMatch node_modules | ForEach-Object { Get-Content $_ -TotalCount 30 }; exit $c
       - name: Run
         timeout-minutes: 10
         shell: pwsh
