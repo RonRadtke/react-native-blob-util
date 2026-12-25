@@ -89,7 +89,7 @@ const res = await config({fileCache: true, timeout: 30000}).fetch('GET', url);
 | `background` | `boolean \| {id}` | Let the system run the download, so it outlives the app. See [downloads.md](downloads.md#downloads-that-outlive-the-app). |
 | `key` | `string` | Cache the response under this key: a file downloaded with the same key is returned without a request. Only a response that arrived whole with a success status is kept; after an error status or an interrupted download the next request asks the server again. |
 | `session` | `string` | Add the response file to this [session](responses.md#sessions). |
-| `timeout` | `number` | Request timeout in milliseconds. Default 60000. |
+| `timeout` | `number` | Request timeout in milliseconds. Default 60000. On Android and iOS it is the longest wait for the next bytes, not a limit on the whole request: a slow download that keeps moving is not cut off, one that receives nothing for this long rejects `ETIMEDOUT`. |
 | `followRedirect` | `boolean` | Follow redirects (default `true`). An `Authorization` header goes along only within the same scheme, host and port on Android and Windows; iOS drops it on every redirect. |
 | `transform` | `boolean` | Run the [file transformer](file-transformer.md) on a response written to a file. |
 | `trusty` | `boolean` | Skip certificate validation; development only. See [below](#self-signed-certificates). |

@@ -391,6 +391,17 @@ wrote, as it reports it:
 | With `storeLocal` | the file was written next to `fs.dirs.DownloadDir`, as `Download<uuid>` | inside `fs.dirs.DownloadDir` |
 | That fails or is removed | rejected `EUNSPECIFIED` with "Status Code = 16" | a failure rejects `EUNSPECIFIED` with the reason (`HTTP 404`, `there is not enough space`); a download removed before it finished (from the notification, say) rejects `ECANCELED` |
 
+### A download to a file that stalls times out (Android, after 1.2.0)
+
+`timeout` had no effect on the body of a download to a file (`path` or `fileCache`): when
+the server stopped sending and kept the connection open, the task never settled (#512).
+Such a download now rejects `ETIMEDOUT` once no byte has arrived for `timeout`
+milliseconds, 60 seconds by default, as it already did on iOS. A slow download that keeps
+moving is not affected, however long it takes.
+
+If your server goes quiet for longer than that in the middle of a file, raise `timeout`.
+`resumable: true` keeps what has arrived, so the next request continues from there.
+
 ### ACCESS_WIFI_STATE is no longer declared (Android)
 
 The library's manifest declared `ACCESS_WIFI_STATE`, but no code used it: `wifiOnly`
