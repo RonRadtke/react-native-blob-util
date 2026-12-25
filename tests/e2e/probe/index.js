@@ -4,6 +4,12 @@ import {AppRegistry, Platform, Text, View} from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 import {name as appName} from './app.json';
 
+// 0.24.8 makes its task ids with uuid, which needs this in the app.
+if (!global.crypto) global.crypto = {};
+if (!global.crypto.getRandomValues) {
+    global.crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); return a; };
+}
+
 const {fs} = ReactNativeBlobUtil;
 const BASE = 'http://127.0.0.1:19076';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
