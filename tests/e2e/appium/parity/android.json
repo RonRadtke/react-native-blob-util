@@ -1198,6 +1198,20 @@
       }
     }
   },
+  "fetch-timeout-download": {
+    "slow": {
+      "resolved": 200
+    },
+    "slowSize": 262144,
+    "slowTookLongerThanTimeout": true,
+    "stalled": {
+      "rejected": {
+        "code": "ETIMEDOUT",
+        "message": "The request timed out.",
+        "name": "Error"
+      }
+    }
+  },
   "fetch-untrusted-after-trusty": {
     "afterCode": "ESSL",
     "trusty": {

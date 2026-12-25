@@ -196,6 +196,7 @@ const handleRange = (req, res, url) => {
 
     const ms = Math.min(Number(url.searchParams.get("ms") || 0), 2000);
     const drop = url.searchParams.has("drop") && !RANGE_DROPPED.has(token) ? Number(url.searchParams.get("drop")) : -1;
+    const stall = url.searchParams.has("stall") ? Number(url.searchParams.get("stall")) : -1;
     let sent = 0;
     const pump = () => {
         if (res.destroyed) return;
@@ -207,7 +208,11 @@ const handleRange = (req, res, url) => {
             res.socket.end();
             return;
         }
-        const end = Math.min(body.length, sent + 16 * 1024, drop >= 0 ? drop : Infinity);
+        if (stall >= 0 && sent >= stall) {
+            // Nothing more is sent, and the connection stays open.
+            return;
+        }
+        const end = Math.min(body.length, sent + 16 * 1024, drop >= 0 ? drop : Infinity, stall >= 0 ? stall : Infinity);
         res.write(body.subarray(sent, end));
         sent = end;
         if (sent >= body.length) {
@@ -286,7 +291,8 @@ const handler = async (req, res) => {
 
     // A file that honours Range and If-Range, for pause/resume and resumable
     // downloads. Query switches: ms=<n> delays every 16 KB chunk; drop=<n>
-    // closes the connection after n bytes, once per token; noRange=1 ignores
+    // closes the connection after n bytes, once per token; stall=<n> sends n bytes
+    // and then nothing more, with the connection left open; noRange=1 ignores
     // Range; etag=<v> changes the validator. /range/log?token=t lists the Range
     // and If-Range headers the requests for that token carried.
     // Counts the requests per token, so a case can tell a request sent once from

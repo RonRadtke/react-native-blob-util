@@ -502,7 +502,7 @@ class ReactNativeBlobUtilReq(
             clientBuilder.addInterceptor(Interceptor { chain -> wrapResponseBody(chain, req) })
 
 
-            applyTimeouts(clientBuilder, options.timeout, responseType == ResponseType.FileStorage)
+            applyTimeouts(clientBuilder, options.timeout)
 
             clientBuilder.connectionPool(pool)
             clientBuilder.followRedirects(options.followRedirect!!)
@@ -708,6 +708,9 @@ class ReactNativeBlobUtilReq(
                 // content-length > Integer.MAX_VALUE (2 GB). ProgressReportingSource.read()
                 // writes each chunk to disk as a side-effect. Closing the stream flushes
                 // and closes the FileOutputStream that holds the destination file.
+                // A read that waits longer than `timeout` ends the drain here, after
+                // onResponse, so onFailure never sees it.
+                var timedOut = false
                 try {
                     val drainStream = responseBody!!.byteStream()
                     try {
@@ -721,6 +724,8 @@ class ReactNativeBlobUtilReq(
                         } catch (ignored2: Exception) {
                         }
                     }
+                } catch (e: SocketTimeoutException) {
+                    timedOut = true
                 } catch (ignored: Exception) {
                     //                    ignored.printStackTrace();
                 }
@@ -747,7 +752,9 @@ class ReactNativeBlobUtilReq(
                     return
                 }
 
-                if (fileResp != null && !fileResp.isDownloadComplete()) {
+                if (timedOut) {
+                    fail("ETIMEDOUT", "The request timed out.")
+                } else if (fileResp != null && !fileResp.isDownloadComplete()) {
                     invokeCallback("Download interrupted.", respmap.copy())
                 } else {
                     destPath = destPath!!.replace("?append=true", "")
@@ -1172,21 +1179,17 @@ class ReactNativeBlobUtilReq(
          * base client's timeouts. It bounds connecting and each write, so an upload
          * whose body the server stops reading fails with ETIMEDOUT. The write timeout
          * used to be left alone, and React Native's base client has none, so such an
-         * upload hung for good (#384). It bounds each read too, except for a download
-         * to a file: the 60-second default fired on slow connections before a large
-         * file finished, so a file download has no read timeout and cancel() ends one
-         * that stalls.
+         * upload hung for good (#384). It bounds each read too. A download to a file
+         * had no read timeout, so one whose server went quiet never ended (#512).
+         * The read timeout is the longest wait for the next bytes, so a slow
+         * download that keeps moving is not cut off.
          */
         @JvmStatic
-        internal fun applyTimeouts(builder: OkHttpClient.Builder, timeout: Long, toFile: Boolean): OkHttpClient.Builder {
+        internal fun applyTimeouts(builder: OkHttpClient.Builder, timeout: Long): OkHttpClient.Builder {
             if (timeout >= 0) {
                 builder.connectTimeout(timeout, TimeUnit.MILLISECONDS)
-                builder.writeTimeout(timeout, TimeUnit.MILLISECONDS)
-            }
-            if (toFile) {
-                builder.readTimeout(0, TimeUnit.MILLISECONDS)
-            } else if (timeout >= 0) {
                 builder.readTimeout(timeout, TimeUnit.MILLISECONDS)
+                builder.writeTimeout(timeout, TimeUnit.MILLISECONDS)
             }
             return builder
         }
