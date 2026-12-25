@@ -97,6 +97,8 @@ jobs:
           cd lib && node tests/e2e/certs/generate.js
           [ -z "${{ matrix.app }}" ] && npm ci
           cd examples/ReactNativeBlobUtil && npm ci
+          # The image has only this SDK.
+          grep -rl --include=*.vcxproj --include=*.wapproj --include=*.props --include=*.targets '10\.0\.22621\.0' ../../windows windows node_modules/react-native-windows | xargs sed -i 's/10\.0\.22621\.0/10.0.26100.0/g'
       - name: Build and deploy
         shell: pwsh
         working-directory: lib/examples/ReactNativeBlobUtil
