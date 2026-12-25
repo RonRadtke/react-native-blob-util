@@ -198,6 +198,27 @@ test('a native {code, message} error rejects with the code and the response info
     });
 });
 
+// docs/errors.md: respInfo.timeout is true on ETIMEDOUT. The flag came from the
+// response info, which is written when the headers arrive: a download that stalled
+// after them reported false, and iOS never reported true.
+test('respInfo.timeout is true on ETIMEDOUT, whenever the request timed out', async () => {
+    const reject = async (code, stateEvent) => {
+        const task = fetch('GET', 'https://example.test/stalled');
+        const {taskId, callback} = pending.pop();
+        if (stateEvent) {
+            rn.emit('ReactNativeBlobUtilState', {taskId, status: 200, headers: {}, respType: 'blob', timeout: false});
+        }
+        callback({code, message: 'failed'}, null, null, {status: stateEvent ? 200 : 0});
+        return task.then(() => assert.fail('resolved'), (err) => err.respInfo);
+    };
+
+    const afterHeaders = await reject('ETIMEDOUT', true);
+    assert.equal(afterHeaders.timeout, true);
+    assert.equal(afterHeaders.status, 200, 'the rest of the info is kept');
+    assert.equal((await reject('ETIMEDOUT', false)).timeout, true);
+    assert.equal((await reject('ECONNRESET', true)).timeout, false);
+});
+
 test('cancel resolves the optional callback once native has cancelled', async () => {
     const task = fetch('GET', 'https://example.test/a');
     let called = 0;

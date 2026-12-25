@@ -310,6 +310,9 @@ function fetchWithOptions(options: ReactNativeBlobUtilConfig, method: string, ur
             const code = typeof err === 'object' && err.code || 'EUNSPECIFIED';
             const error = addCode(code, new Error(message));
             error.respInfo = 'uninit' in respInfo ? responseInfo : respInfo;
+            // The info is from when the headers arrived, before anything timed out, and
+            // iOS sends none that says so.
+            if (code === 'ETIMEDOUT') error.respInfo = {...error.respInfo, timeout: true};
             promiseReject(error);
             return;
         }
