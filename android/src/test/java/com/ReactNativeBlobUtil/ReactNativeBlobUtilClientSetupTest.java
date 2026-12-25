@@ -1,7 +1,11 @@
 package com.ReactNativeBlobUtil;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.DownloadManager;
 
 import org.junit.Test;
 
@@ -44,6 +48,17 @@ public class ReactNativeBlobUtilClientSetupTest {
         assertEquals(0, client.connectTimeoutMillis());
         assertEquals(0, client.readTimeoutMillis());
         assertEquals(7000, client.writeTimeoutMillis());
+    }
+
+    // Any app can send the exported receiver a "download complete" broadcast, so one
+    // for a download that goes on is ignored.
+    @Test
+    public void aDownloadEndsOnlyWhenTheDownloadManagerSaysSo() {
+        assertTrue(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_SUCCESSFUL));
+        assertTrue(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_FAILED));
+        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_PENDING));
+        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_RUNNING));
+        assertFalse(ReactNativeBlobUtilReq.downloadManagerEnded(DownloadManager.STATUS_PAUSED));
     }
 
     // Each repetition of a header replaced the one before, so of two Set-Cookie

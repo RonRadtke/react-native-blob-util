@@ -955,13 +955,21 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
             Context appCtx = ReactNativeBlobUtilImpl.RCTContext.getApplicationContext();
             long id = intent.getExtras().getLong(DownloadManager.EXTRA_DOWNLOAD_ID);
             if (id == this.downloadManagerId) {
-                releaseTaskResource(); // remove task ID from task map
-
                 DownloadManager.Query query = new DownloadManager.Query();
                 query.setFilterById(downloadManagerId);
                 DownloadManager dm = (DownloadManager) appCtx.getSystemService(Context.DOWNLOAD_SERVICE);
-                dm.query(query);
                 Cursor c = dm.query(query);
+
+                // The receiver is exported, so any app can send this broadcast, and the
+                // ids are small numbers. The DownloadManager's own status says whether
+                // the download has ended.
+                if (c != null && c.moveToFirst() && !downloadManagerEnded(c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS)))) {
+                    c.close();
+                    return;
+                }
+
+                releaseTaskResource(); // remove task ID from task map
+
                 if (c == null) {
                     this.invoke_callback("Download manager failed to download from  " + this.url + ". Query was unsuccessful ", null, null);
                     return;
@@ -1025,6 +1033,11 @@ public class ReactNativeBlobUtilReq extends BroadcastReceiver implements Runnabl
 
             }
         }
+    }
+
+    /** Whether the DownloadManager is done with a download. Pending, running and paused ones go on. */
+    static boolean downloadManagerEnded(int status) {
+        return status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED;
     }
 
     /**
