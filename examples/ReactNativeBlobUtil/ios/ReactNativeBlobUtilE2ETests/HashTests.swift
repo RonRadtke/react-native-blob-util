@@ -79,6 +79,51 @@ final class HashTests: XCTestCase {
         XCTAssertEqual(value.count, 56, "sha224 is 28 bytes, so 56 hex characters")
     }
 
+    /// The bytes this process is charged for, the figure iOS ends an app on.
+    private func memoryFootprint() throws -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard status == KERN_SUCCESS else {
+            throw NSError(domain: NSMachErrorDomain, code: Int(status))
+        }
+        return info.phys_footprint
+    }
+
+    /// Reading in chunks bounds memory only if each chunk is released before the
+    /// next one is read. Kept until the end, they add up to the size of the file,
+    /// and iOS ends the app part way through a large one.
+    func testHashingALargeFileDoesNotKeepItInMemory() throws {
+        let megabyte: UInt64 = 1024 * 1024
+        let path = "\(dir)/large.bin"
+        XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: nil))
+        // Extended, not written: 256 MB of zeros that take no room on disk.
+        let handle = try XCTUnwrap(FileHandle(forWritingAtPath: path))
+        try handle.truncate(atOffset: 256 * megabyte)
+        try handle.close()
+
+        let before = try memoryFootprint()
+        var after: UInt64 = 0
+        var digest: String?
+        // hash() resolves before it returns, so this reads the footprint while
+        // whatever the loop left behind is still there.
+        ReactNativeBlobUtilFS.hash(path, algorithm: "sha256", resolver: { value in
+            digest = value as? String
+            after = (try? self.memoryFootprint()) ?? .max
+        }, rejecter: { code, message, _ in
+            XCTFail("rejected: \(code ?? "") \(message ?? "")")
+        })
+
+        XCTAssertEqual(digest, "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+                       "sha256 of 256 MB of zeros")
+        let grown = after > before ? after - before : 0
+        XCTAssertLessThan(grown, 64 * megabyte, "hashing 256 MB left \(grown / megabyte) MB in memory")
+    }
+
     func testUnknownAlgorithmIsRejectedWithEINVAL() throws {
         let path = try write("abc", to: "abc.txt")
         guard case .failure(let error) = try hash(path, "sha999") else {

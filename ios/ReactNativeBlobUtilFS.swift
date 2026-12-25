@@ -716,26 +716,32 @@ public class ReactNativeBlobUtilFS: NSObject, StreamDelegate {
 
         let chunkSize = 1024 * 1024 // 1 megabyte, as before
         while true {
-            let chunk: Data
+            // The chunk comes back autoreleased. Without a pool of its own, every
+            // chunk stays in memory until the whole file has been read.
+            let atEnd: Bool
             do {
-                chunk = try handle.read(upToCount: chunkSize) ?? Data()
+                atEnd = try autoreleasepool { () throws -> Bool in
+                    let chunk = try handle.read(upToCount: chunkSize) ?? Data()
+                    if chunk.isEmpty { return true }
+                    chunk.withUnsafeBytes { raw in
+                        let base = raw.baseAddress
+                        let length = CC_LONG(chunk.count)
+                        switch algorithm {
+                        case "md5": CC_MD5_Update(&md5, base, length)
+                        case "sha1": CC_SHA1_Update(&sha1, base, length)
+                        case "sha224": CC_SHA224_Update(&sha256, base, length)
+                        case "sha256": CC_SHA256_Update(&sha256, base, length)
+                        case "sha384": CC_SHA384_Update(&sha512, base, length)
+                        case "sha512": CC_SHA512_Update(&sha512, base, length)
+                        default: break
+                        }
+                    }
+                    return false
+                }
             } catch {
                 return reject("EUNSPECIFIED", "Error reading file '\(path)'", error)
             }
-            if chunk.isEmpty { break }
-            chunk.withUnsafeBytes { raw in
-                let base = raw.baseAddress
-                let length = CC_LONG(chunk.count)
-                switch algorithm {
-                case "md5": CC_MD5_Update(&md5, base, length)
-                case "sha1": CC_SHA1_Update(&sha1, base, length)
-                case "sha224": CC_SHA224_Update(&sha256, base, length)
-                case "sha256": CC_SHA256_Update(&sha256, base, length)
-                case "sha384": CC_SHA384_Update(&sha512, base, length)
-                case "sha512": CC_SHA512_Update(&sha512, base, length)
-                default: break
-                }
-            }
+            if atEnd { break }
         }
 
         var buffer = [UInt8](repeating: 0, count: digestLength)
