@@ -630,6 +630,58 @@ namespace
         return path;
     }
 
+    // Android's rules: a response written to a file is "blob", text/* and no
+    // Content-Type are "text", application/json is "json", anything else "blob".
+    std::string RespTypeFor(std::string contentType, bool toFile)
+    {
+        std::transform(contentType.begin(), contentType.end(), contentType.begin(),
+            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (toFile) return "blob";
+        if (contentType.empty() || contentType.find("text/") != std::string::npos) return "text";
+        if (contentType.find("application/json") != std::string::npos) return "json";
+        return "blob";
+    }
+
+    // What res.info() returns, with the fields Android and iOS report.
+    ::React::JSValue ResponseInfo(
+        winrt::Windows::Web::Http::HttpResponseMessage const& response,
+        std::string const& taskId,
+        bool toFile)
+    {
+        ::React::JSValueObject headers;
+        for (auto const& header : response.Headers())
+        {
+            headers[winrt::to_string(header.Key())] = winrt::to_string(header.Value());
+        }
+        std::string contentType;
+        if (response.Content() != nullptr)
+        {
+            for (auto const& header : response.Content().Headers())
+            {
+                headers[winrt::to_string(header.Key())] = winrt::to_string(header.Value());
+            }
+            if (const auto type = response.Content().Headers().TryLookup(L"Content-Type"))
+            {
+                contentType = winrt::to_string(*type);
+            }
+        }
+
+        // The URL asked for comes first on Android and iOS; redirects are not
+        // followed here, so it is the only one.
+        ::React::JSValueArray redirects;
+        redirects.push_back(::React::JSValue{ winrt::to_string(response.RequestMessage().RequestUri().AbsoluteUri()) });
+
+        ::React::JSValueObject info;
+        info["taskId"] = taskId;
+        info["state"] = "2";
+        info["status"] = static_cast<int64_t>(response.StatusCode());
+        info["headers"] = std::move(headers);
+        info["redirects"] = std::move(redirects);
+        info["respType"] = RespTypeFor(contentType, toFile);
+        info["timeout"] = false;
+        return ::React::JSValue{ std::move(info) };
+    }
+
     // Hands the response to fetch.js in the shape it expects: a file reference
     // when the caller asked for one through fileCache or path - the same
     // contract as Android and iOS, so res.path() resolves - and the decoded text
@@ -651,7 +703,7 @@ namespace
             // (err, rawType, data, responseInfo) as four arguments - the shape
             // fetch.js destructures and the one Android already sends. The body is
             // read as text here, so it is always the utf8 form.
-            callback(std::nullopt, "utf8", responseBody, std::nullopt);
+            callback(std::nullopt, "utf8", responseBody, ResponseInfo(response, taskId, false));
             co_return;
         }
 
@@ -681,7 +733,7 @@ namespace
             co_await winrt::Windows::Storage::FileIO::WriteBufferAsync(file, buffer);
         }
 
-        callback(std::nullopt, "path", destination, std::nullopt);
+        callback(std::nullopt, "path", destination, ResponseInfo(response, taskId, true));
     }
 }
 
@@ -1251,10 +1303,20 @@ namespace winrt::ReactNativeBlobUtil
             {
                 auto errorMessage{ "Invalid encoding: " + encoding };
                 promise.Reject(errorMessage.c_str());
+                co_return;
+            }
+            // Empty content comes back as no buffer at all.
+            if (!buffer)
+            {
+                buffer = Streams::Buffer{ 0u };
             }
 
             winrt::hstring destDirectoryPath, destFileName;
             splitPath(path, destDirectoryPath, destFileName);
+            // Android and iOS create the missing parents. The Blob polyfill relies on
+            // it: without its cache folder, res.blob() of a text response never settled.
+            std::error_code directoryError;
+            std::filesystem::create_directories(std::filesystem::path{ path }.parent_path(), directoryError);
             StorageFolder destFolder{ co_await StorageFolder::GetFolderFromPathAsync(destDirectoryPath) };
             StorageFile destFile{ nullptr };
             if (append)
@@ -1295,9 +1357,15 @@ namespace winrt::ReactNativeBlobUtil
                 data.push_back(var.AsUInt8());
             }
             Streams::IBuffer buffer{ CryptographicBuffer::CreateFromByteArray(data) };
+            if (!buffer)
+            {
+                buffer = Streams::Buffer{ 0u };
+            }
 
             winrt::hstring destDirectoryPath, destFileName;
             splitPath(path, destDirectoryPath, destFileName);
+            std::error_code directoryError;
+            std::filesystem::create_directories(std::filesystem::path{ path }.parent_path(), directoryError);
             StorageFolder destFolder{ co_await StorageFolder::GetFolderFromPathAsync(destDirectoryPath) };
             StorageFile destFile{ nullptr };
             if (append)
