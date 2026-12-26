@@ -1251,10 +1251,20 @@ namespace winrt::ReactNativeBlobUtil
             {
                 auto errorMessage{ "Invalid encoding: " + encoding };
                 promise.Reject(errorMessage.c_str());
+                co_return;
+            }
+            // Empty content comes back as no buffer at all.
+            if (!buffer)
+            {
+                buffer = Streams::Buffer{ 0u };
             }
 
             winrt::hstring destDirectoryPath, destFileName;
             splitPath(path, destDirectoryPath, destFileName);
+            // Android and iOS create the missing parents. The Blob polyfill relies on
+            // it: without its cache folder, res.blob() of a text response never settled.
+            std::error_code directoryError;
+            std::filesystem::create_directories(std::filesystem::path{ path }.parent_path(), directoryError);
             StorageFolder destFolder{ co_await StorageFolder::GetFolderFromPathAsync(destDirectoryPath) };
             StorageFile destFile{ nullptr };
             if (append)
@@ -1295,9 +1305,15 @@ namespace winrt::ReactNativeBlobUtil
                 data.push_back(var.AsUInt8());
             }
             Streams::IBuffer buffer{ CryptographicBuffer::CreateFromByteArray(data) };
+            if (!buffer)
+            {
+                buffer = Streams::Buffer{ 0u };
+            }
 
             winrt::hstring destDirectoryPath, destFileName;
             splitPath(path, destDirectoryPath, destFileName);
+            std::error_code directoryError;
+            std::filesystem::create_directories(std::filesystem::path{ path }.parent_path(), directoryError);
             StorageFolder destFolder{ co_await StorageFolder::GetFolderFromPathAsync(destDirectoryPath) };
             StorageFile destFile{ nullptr };
             if (append)
