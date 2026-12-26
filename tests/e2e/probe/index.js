@@ -95,7 +95,7 @@ async function main() {
     report.append = await attempt(() => fs.appendFile(`${deep}${sep}a${sep}t.txt`, 'de', 'utf8'));
     report.appendSize = await sizeOf(`${deep}${sep}a${sep}t.txt`);
     report.underFile = await attempt(() => fs.writeFile(`${deep}${sep}a${sep}t.txt${sep}x`, 'abc', 'utf8'));
-    await seen('refused\', () => ReactNativeBlobUtil.fetch('GET', 'http://127.0.0.1:1/'));
+    await seen('refused', () => ReactNativeBlobUtil.fetch('GET', 'http://127.0.0.1:1/'));
     return report;
 }
 
