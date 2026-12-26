@@ -1,0 +1,63 @@
+diff --git a/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp b/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
+index 1fbaea1..8234597 100644
+--- a/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
++++ b/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
+@@ -594,6 +594,20 @@ namespace
+         }
+     }
+ 
++    // The path behind a file reference in a request body: what wrap() makes, or the
++    // bare file:// that was the only prefix read here. Nothing when it is content.
++    std::optional<std::string> PathOfFileReference(const std::string& data)
++    {
++        for (const std::string_view prefix : { "ReactNativeBlobUtil-file://", "file://" })
++        {
++            if (data.rfind(prefix, 0) == 0)
++            {
++                return data.substr(prefix.size());
++            }
++        }
++        return std::nullopt;
++    }
++
+     // Where a response goes when the caller asked for a file. An explicit path
+     // wins; otherwise the name matches Android's (ReactNativeBlobUtilTmp_<taskId>
+     // plus appendExt), under the directory fs.dirs reports as CacheDir so JS can
+@@ -774,13 +788,10 @@ namespace winrt::ReactNativeBlobUtil
+                 auto& items = entry.AsObject();
+                 auto data = items["data"].AsString();
+ 
+-                // File upload support: expects "file://" prefix
+-                bool isFile = data.rfind("file://", 0) == 0;
+-                if (isFile)
++                if (const auto contentPath = PathOfFileReference(data))
+                 {
+-                    std::string contentPath = data.substr(strlen("file://"));
+                     winrt::hstring directoryPath, fileName;
+-                    splitPath(contentPath, directoryPath, fileName);
++                    splitPath(*contentPath, directoryPath, fileName);
+                     auto folder = co_await winrt::Windows::Storage::StorageFolder::GetFolderFromPathAsync(directoryPath);
+                     auto storageFile = co_await folder.GetFileAsync(fileName);
+                     auto requestBuffer = co_await winrt::Windows::Storage::FileIO::ReadBufferAsync(storageFile);
+@@ -971,15 +982,14 @@ namespace winrt::ReactNativeBlobUtil
+ 
+             winrt::Windows::Web::Http::HttpRequestMessage requestMessage{ httpMethod, requestUri };
+ 
+-            std::string prefix = "file://";
+-            bool pathToFile = body.rfind(prefix, 0) == 0;
+-            if (pathToFile)
++            if (auto contentPath = PathOfFileReference(body))
+             {
+-                std::string contentPath = body.substr(prefix.length());
+-                size_t fileLength = contentPath.length();
+-                bool hasTrailingSlash = contentPath[fileLength - 1] == '\\' || contentPath[fileLength - 1] == '/';
++                if (!contentPath->empty() && (contentPath->back() == '\\' || contentPath->back() == '/'))
++                {
++                    contentPath->pop_back();
++                }
+                 winrt::hstring directoryPath, fileName;
+-                splitPath(hasTrailingSlash ? contentPath.substr(0, fileLength - 1) : contentPath, directoryPath, fileName);
++                splitPath(*contentPath, directoryPath, fileName);
+                 auto folder = co_await winrt::Windows::Storage::StorageFolder::GetFolderFromPathAsync(directoryPath);
+                 auto storageFile = co_await folder.GetFileAsync(fileName);
+                 auto requestBuffer = co_await winrt::Windows::Storage::FileIO::ReadBufferAsync(storageFile);
