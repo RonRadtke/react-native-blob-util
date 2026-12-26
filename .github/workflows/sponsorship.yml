@@ -1,0 +1,83 @@
+name: Sponsorship maintenance
+
+on:
+  schedule:
+    - cron: '21 6 * * *'
+    - cron: '43 7 1 * *'
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Operation to run
+        type: choice
+        options:
+          - sync
+          - report
+          - both
+        default: both
+  pull_request:
+    paths:
+      - '.github/scripts/sponsors*'
+      - '.github/sponsors/**'
+      - '.github/workflows/sponsorship.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sponsorship-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - run: node --version && node --test .github/scripts/sponsors.test.mjs
+
+  sync:
+    needs: test
+    if: github.repository == 'RonRadtke/react-native-blob-util' && github.ref == 'refs/heads/master' && ((github.event_name == 'schedule' && github.event.schedule == '21 6 * * *') || (github.event_name == 'workflow_dispatch' && (inputs.task == 'sync' || inputs.task == 'both')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - name: Refresh approved public sponsor recognition and issue requests
+        run: node .github/scripts/sponsors.mjs sync
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Commit changed sponsor sections
+        run: |
+          git add -- README.md SPONSORING.md
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'docs(sponsors): refresh approved public recognition'
+          git push origin HEAD:master
+
+  report:
+    needs: test
+    if: github.repository == 'RonRadtke/react-native-blob-util' && github.ref == 'refs/heads/master' && ((github.event_name == 'schedule' && github.event.schedule == '43 7 1 * *') || (github.event_name == 'workflow_dispatch' && (inputs.task == 'report' || inputs.task == 'both')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - name: Generate public-safe monthly development and compatibility draft
+        run: node .github/scripts/sponsors.mjs report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sponsorship-report
+          path: sponsor-reports/*.md
+          if-no-files-found: error
+          retention-days: 30
