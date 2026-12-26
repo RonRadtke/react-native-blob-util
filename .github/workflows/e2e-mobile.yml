@@ -1,228 +1,64 @@
 name: Mobile E2E (Appium)
-
+# Probe for the response info on Windows, 0.25. Lives on this branch only.
 on:
   workflow_dispatch:
     inputs:
-      platforms:
-        description: "Comma-separated platforms to run (android,ios)"
-        required: false
-        default: "android,ios"
-        type: string
-      scenarios_android:
-        description: "Android scenarios (default: filesystem,network)"
-        required: false
-        default: ""
-        type: string
-      scenarios_ios:
-        description: "iOS scenarios (default: filesystem,network)"
-        required: false
-        default: ""
-        type: string
-      android_app:
-        description: "Android app path or URL to .apk"
-        required: false
-        default: ""
-        type: string
-      android_app_package:
-        description: "Android package for preinstalled app"
-        required: false
-        default: ""
-        type: string
-      android_app_activity:
-        description: "Android main activity for preinstalled app"
-        required: false
-        default: ""
-        type: string
-      ios_app:
-        description: "iOS app path or URL (.app or .zip containing .app)"
-        required: false
-        default: ""
-        type: string
-      ios_bundle_id:
-        description: "iOS bundle id for preinstalled simulator app"
-        required: false
-        default: ""
-        type: string
-      ios_simulator_name:
-        description: "Preferred iOS simulator device name"
-        required: false
-        default: "iPhone 15"
-        type: string
-  workflow_call:
-    inputs:
-      platforms:
-        required: false
-        default: "android,ios"
-        type: string
-      scenarios_android:
-        required: false
-        default: ""
-        type: string
-      scenarios_ios:
-        required: false
-        default: ""
-        type: string
-      android_app:
-        required: false
-        default: ""
-        type: string
-      android_app_package:
-        required: false
-        default: ""
-        type: string
-      android_app_activity:
-        required: false
-        default: ""
-        type: string
-      ios_app:
-        required: false
-        default: ""
-        type: string
-      ios_bundle_id:
-        required: false
-        default: ""
-        type: string
-      ios_simulator_name:
-        required: false
-        default: "iPhone 15"
-        type: string
-
-# Every job only reads the repository: nothing here writes through the token.
+      only: {type: string, default: ""}
 permissions:
   contents: read
-
 jobs:
-  android:
-    name: Android E2E
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    if: contains(inputs.platforms, 'android')
+  windows:
+    if: inputs.only == '' || inputs.only == 'windows'
+    name: Windows probe ${{ matrix.name }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: 0.25-before, ref: support/0.25}
+          - {name: 0.25-fixed, ref: support/0.25, patch: 1}
     steps:
+      - run: git config --global core.longpaths true
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "17"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Resolve Android app
-        id: resolve_android_app
-        shell: bash
-        run: |
-          set -euo pipefail
-          APP_INPUT="${{ inputs.android_app }}"
-          if [[ -z "$APP_INPUT" ]]; then
-            echo "app_path=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [[ "$APP_INPUT" =~ ^https?:// ]]; then
-            TARGET="$RUNNER_TEMP/e2e-android.apk"
-            curl -fL "$APP_INPUT" -o "$TARGET"
-            echo "app_path=$TARGET" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "app_path=$APP_INPUT" >> "$GITHUB_OUTPUT"
-
-      - name: Run Android emulator and E2E
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          profile: pixel_7
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          disable-animations: true
-          script: npm run e2e:android
-        env:
-          E2E_APP_PATH_ANDROID: ${{ steps.resolve_android_app.outputs.app_path }}
-          ANDROID_APP_PACKAGE: ${{ inputs.android_app_package }}
-          ANDROID_APP_ACTIVITY: ${{ inputs.android_app_activity }}
-          E2E_SCENARIOS_ANDROID: ${{ inputs.scenarios_android }}
-
-  ios:
-    name: iOS E2E
-    runs-on: macos-14
-    timeout-minutes: 70
-    if: contains(inputs.platforms, 'ios') && (inputs.ios_app != '' || inputs.ios_bundle_id != '')
-    steps:
+        with: {path: probe}
       - uses: actions/checkout@v4
-
+        with: {path: lib, ref: '${{ matrix.ref }}'}
+      - if: matrix.app
+        uses: actions/checkout@v4
+        with: {path: app, ref: '${{ matrix.app }}'}
       - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Resolve iOS app
-        id: resolve_ios_app
-        shell: bash
+        with: {node-version: 22}
+      - uses: microsoft/setup-msbuild@v2
+      - shell: bash
         run: |
-          set -euo pipefail
-          APP_INPUT="${{ inputs.ios_app }}"
-          if [[ -z "$APP_INPUT" ]]; then
-            echo "app_path=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [[ "$APP_INPUT" =~ ^https?:// ]]; then
-            BASENAME="$(basename "${APP_INPUT%%\?*}")"
-            TARGET="$RUNNER_TEMP/$BASENAME"
-            curl -fL "$APP_INPUT" -o "$TARGET"
-            APP_INPUT="$TARGET"
-          fi
-
-          if [[ "$APP_INPUT" == *.zip ]]; then
-            EXTRACT_DIR="$RUNNER_TEMP/e2e-ios-app"
-            rm -rf "$EXTRACT_DIR"
-            mkdir -p "$EXTRACT_DIR"
-            unzip -q "$APP_INPUT" -d "$EXTRACT_DIR"
-            APP_BUNDLE="$(find "$EXTRACT_DIR" -type d -name '*.app' | head -n 1)"
-            if [[ -z "$APP_BUNDLE" ]]; then
-              echo "No .app found in $APP_INPUT" >&2
-              exit 1
-            fi
-            echo "app_path=$APP_BUNDLE" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "app_path=$APP_INPUT" >> "$GITHUB_OUTPUT"
-
-      - name: Boot iOS simulator
-        id: boot_simulator
-        shell: bash
+          if [ -n "${{ matrix.patch }}" ]; then git -C lib apply --whitespace=nowarn --ignore-whitespace ../probe/tests/e2e/probe/support-0.25.patch; fi
+          if [ -n "${{ matrix.app }}" ]; then rm -rf lib/examples && cp -r app/examples lib/examples && mkdir -p lib/tests && rm -rf lib/tests/e2e && cp -r app/tests/e2e lib/tests/e2e; fi
+          cp probe/tests/e2e/probe/index.js lib/examples/ReactNativeBlobUtil/index.js
+          cd lib && node tests/e2e/certs/generate.js
+          if [ -z "${{ matrix.app }}" ]; then npm ci; else npm install --omit=dev --omit=peer --legacy-peer-deps --no-package-lock --ignore-scripts; fi
+          cd examples/ReactNativeBlobUtil && npm ci
+          # The image has only this SDK.
+          grep -rl --include=*.vcxproj --include=*.wapproj --include=*.props --include=*.targets '10\.0\.22621\.0' ../../windows windows node_modules/react-native-windows $(ls -d ../../node_modules/react-native-windows || true) | xargs sed -i 's/10\.0\.22621\.0/10.0.26100.0/g'
+      - name: Build and deploy
+        shell: pwsh
+        working-directory: lib/examples/ReactNativeBlobUtil
         run: |
-          set -euo pipefail
-          REQUESTED="${{ inputs.ios_simulator_name }}"
-          DEVICE=""
-
-          if xcrun simctl list devices available | grep -F "$REQUESTED" >/dev/null; then
-            DEVICE="$REQUESTED"
-          else
-            DEVICE="$(xcrun simctl list devices available | sed -n 's/^[[:space:]]*\(iPhone[^()]*\) (.*/\1/p' | head -n 1 | xargs)"
-          fi
-
-          if [[ -z "$DEVICE" ]]; then
-            echo "No available iOS simulator device found." >&2
-            exit 1
-          fi
-
-          echo "device_name=$DEVICE" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$DEVICE" || true
-          xcrun simctl bootstatus "$DEVICE" -b
-
-      - name: Run iOS E2E
-        run: npm run e2e:ios
-        env:
-          E2E_APP_PATH_IOS: ${{ steps.resolve_ios_app.outputs.app_path }}
-          IOS_BUNDLE_ID: ${{ inputs.ios_bundle_id }}
-          DEVICE_NAME_IOS: ${{ steps.boot_simulator.outputs.device_name }}
-          E2E_SCENARIOS_IOS: ${{ inputs.scenarios_ios }}
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+          npx @react-native-community/cli run-windows --release --arch x64 --no-packager --no-launch --no-deploy --logging; $c = $LASTEXITCODE; Get-ChildItem -Recurse -Filter *.err -Path . -ErrorAction SilentlyContinue | Where-Object FullName -NotMatch node_modules | ForEach-Object { Get-Content $_ -TotalCount 30 }; exit $c
+      - name: Run
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          Start-Process node -ArgumentList "probe/tests/e2e/probe/server.js","$PWD\report.json" -NoNewWindow
+          $out = "lib/examples/ReactNativeBlobUtil/windows/ReactNativeBlobUtilWin.Package/AppPackages"
+          Get-ChildItem $out -Recurse -Include *.msix,*.appx | Where-Object FullName -Match 'Dependencies[\\/](x64|win10-x64)' | ForEach-Object { Add-AppxPackage $_.FullName -ErrorAction Continue }
+          $msix = Get-ChildItem $out -Recurse -Filter ReactNativeBlobUtilWin.Package*.msix | Select-Object -First 1
+          $make = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools" -Recurse -Filter makeappx.exe | Where-Object FullName -Match '\\x64\\' | Select-Object -First 1
+          & $make.FullName unpack /p $msix.FullName /d "$PWD\unpacked" /nv /o | Select-Object -Last 2
+          Add-AppxPackage -Register "$PWD\unpacked\AppxManifest.xml"
+          $pkg = Get-AppxPackage | Where-Object { $_.Name -match 'BlobUtil' -or $_.InstallLocation -match 'unpacked' } | Select-Object -First 1
+          $pkg | Format-List Name,PackageFamilyName,InstallLocation
+          $id = (Get-AppxPackageManifest $pkg).Package.Applications.Application.Id
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!$id"
+          node probe/tests/e2e/probe/wait.js "$PWD\report.json" 420
