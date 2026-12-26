@@ -94,6 +94,14 @@ async function main() {
     report.writeArraySize = await sizeOf(`${deep}${sep}b${sep}t.bin`);
     report.append = await attempt(() => fs.appendFile(`${deep}${sep}a${sep}t.txt`, 'de', 'utf8'));
     report.appendSize = await sizeOf(`${deep}${sep}a${sep}t.txt`);
+    report.emptyText = await attempt(() => fs.writeFile(`${deep}${sep}e.txt`, '', 'utf8'));
+    report.emptyTextSize = await sizeOf(`${deep}${sep}e.txt`);
+    report.emptyBase64 = await attempt(() => fs.writeFile(`${deep}${sep}a${sep}t.txt`, '', 'base64'));
+    report.emptyBase64Size = await sizeOf(`${deep}${sep}a${sep}t.txt`);
+    report.emptyArray = await attempt(() => fs.writeFile(`${deep}${sep}e.bin`, [], 'ascii'));
+    report.emptyArraySize = await sizeOf(`${deep}${sep}e.bin`);
+    report.badEncoding = await attempt(() => fs.writeFile(`${deep}${sep}bad.txt`, 'x', 'nonsense'));
+    report.badEncodingSize = await sizeOf(`${deep}${sep}bad.txt`);
     report.underFile = await attempt(() => fs.writeFile(`${deep}${sep}a${sep}t.txt${sep}x`, 'abc', 'utf8'));
     await seen('refused', () => ReactNativeBlobUtil.fetch('GET', 'http://127.0.0.1:1/'));
     return report;

@@ -1,5 +1,5 @@
 diff --git a/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp b/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
-index 8234597..162c145 100644
+index 8234597..0b577c9 100644
 --- a/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
 +++ b/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
 @@ -630,6 +630,58 @@ namespace
@@ -79,7 +79,17 @@ index 8234597..162c145 100644
      }
  }
  
-@@ -1255,6 +1307,10 @@ namespace winrt::ReactNativeBlobUtil
+@@ -1251,10 +1303,20 @@ namespace winrt::ReactNativeBlobUtil
+             {
+                 auto errorMessage{ "Invalid encoding: " + encoding };
+                 promise.Reject(errorMessage.c_str());
++                co_return;
++            }
++            // Empty content comes back as no buffer at all.
++            if (!buffer)
++            {
++                buffer = Streams::Buffer{ 0u };
+             }
  
              winrt::hstring destDirectoryPath, destFileName;
              splitPath(path, destDirectoryPath, destFileName);
@@ -90,7 +100,14 @@ index 8234597..162c145 100644
              StorageFolder destFolder{ co_await StorageFolder::GetFolderFromPathAsync(destDirectoryPath) };
              StorageFile destFile{ nullptr };
              if (append)
-@@ -1298,6 +1354,8 @@ namespace winrt::ReactNativeBlobUtil
+@@ -1295,9 +1357,15 @@ namespace winrt::ReactNativeBlobUtil
+                 data.push_back(var.AsUInt8());
+             }
+             Streams::IBuffer buffer{ CryptographicBuffer::CreateFromByteArray(data) };
++            if (!buffer)
++            {
++                buffer = Streams::Buffer{ 0u };
++            }
  
              winrt::hstring destDirectoryPath, destFileName;
              splitPath(path, destDirectoryPath, destFileName);
