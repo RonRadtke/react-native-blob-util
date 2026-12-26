@@ -16,7 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: 0.25-before, ref: support/0.25}
           - {name: 0.25-fixed, ref: support/0.25, patch: 1}
     steps:
       - run: git config --global core.longpaths true

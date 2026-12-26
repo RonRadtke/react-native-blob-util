@@ -86,7 +86,16 @@ async function main() {
     await seen('noType', () => ReactNativeBlobUtil.fetch('GET', `${BASE}/status/200`));
     await seen('file404', () => ReactNativeBlobUtil.config({fileCache: true}).fetch('GET', `${BASE}/status/404?type=text/html`));
     await seen('path200', () => ReactNativeBlobUtil.config({path: `${dir}${sep}down.txt`}).fetch('GET', `${BASE}/status/200?type=text/plain`));
-    await seen('refused', () => ReactNativeBlobUtil.fetch('GET', 'http://127.0.0.1:1/'));
+    // Folders that do not exist yet, and the ones that do.
+    const deep = `${dir}${sep}new-${Date.now()}`;
+    report.writeText = await attempt(() => fs.writeFile(`${deep}${sep}a${sep}t.txt`, 'abc', 'utf8'));
+    report.writeTextSize = await sizeOf(`${deep}${sep}a${sep}t.txt`);
+    report.writeArray = await attempt(() => fs.writeFile(`${deep}${sep}b${sep}t.bin`, [1, 2, 3, 4], 'ascii'));
+    report.writeArraySize = await sizeOf(`${deep}${sep}b${sep}t.bin`);
+    report.append = await attempt(() => fs.appendFile(`${deep}${sep}a${sep}t.txt`, 'de', 'utf8'));
+    report.appendSize = await sizeOf(`${deep}${sep}a${sep}t.txt`);
+    report.underFile = await attempt(() => fs.writeFile(`${deep}${sep}a${sep}t.txt${sep}x`, 'abc', 'utf8'));
+    await seen('refused\', () => ReactNativeBlobUtil.fetch('GET', 'http://127.0.0.1:1/'));
     return report;
 }
 

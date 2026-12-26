@@ -1,5 +1,5 @@
 diff --git a/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp b/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
-index 8234597..3d47657 100644
+index 8234597..162c145 100644
 --- a/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
 +++ b/windows/ReactNativeBlobUtil/ReactNativeBlobUtil.cpp
 @@ -630,6 +630,58 @@ namespace
@@ -79,3 +79,23 @@ index 8234597..3d47657 100644
      }
  }
  
+@@ -1255,6 +1307,10 @@ namespace winrt::ReactNativeBlobUtil
+ 
+             winrt::hstring destDirectoryPath, destFileName;
+             splitPath(path, destDirectoryPath, destFileName);
++            // Android and iOS create the missing parents. The Blob polyfill relies on
++            // it: without its cache folder, res.blob() of a text response never settled.
++            std::error_code directoryError;
++            std::filesystem::create_directories(std::filesystem::path{ path }.parent_path(), directoryError);
+             StorageFolder destFolder{ co_await StorageFolder::GetFolderFromPathAsync(destDirectoryPath) };
+             StorageFile destFile{ nullptr };
+             if (append)
+@@ -1298,6 +1354,8 @@ namespace winrt::ReactNativeBlobUtil
+ 
+             winrt::hstring destDirectoryPath, destFileName;
+             splitPath(path, destDirectoryPath, destFileName);
++            std::error_code directoryError;
++            std::filesystem::create_directories(std::filesystem::path{ path }.parent_path(), directoryError);
+             StorageFolder destFolder{ co_await StorageFolder::GetFolderFromPathAsync(destDirectoryPath) };
+             StorageFile destFile{ nullptr };
+             if (append)
